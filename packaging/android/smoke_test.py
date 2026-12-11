@@ -238,8 +238,14 @@ class Smoke:
         d = self.d
         if self.a.apk:
             d.adb("install", "-r", self.a.apk, timeout=300)
-        if not self.a.keep:
-            d.sh(f"pm clear {PACKAGE}", check=False)
+        if not self.a.keep and "Success" not in d.sh(f"pm clear {PACKAGE}", check=False):
+            # Some phones (OnePlus) refuse pm clear from adb without CLEAR_APP_USER_DATA. A debug build can empty its
+            # own folders instead.
+            d.sh(f"am force-stop {PACKAGE}", check=False)
+            d.sh(f"run-as {PACKAGE} sh -c 'rm -rf files cache code_cache databases shared_prefs app_webview no_backup'",
+                 check=False)
+            d.sh(f"pm revoke {PACKAGE} android.permission.RECORD_AUDIO", check=False)    # so the mic step sees the prompt
+        d.sh(f"am force-stop {PACKAGE}", check=False)          # a cold start, so the service logs its start-up time
         d.sh("logcat -c", check=False)
         started = d.sh(f"am start -W -n {ACTIVITY}")
         total = re.search(r"TotalTime: (\d+)", started)
@@ -283,7 +289,7 @@ class Smoke:
             if d.find("Show roots|More options", attrs=("content-desc",)):
                 d.tap_text("Show roots", attrs=("content-desc",), timeout=5)
                 time.sleep(1)
-                d.tap_text("^Downloads$", attrs=("text",), timeout=10)
+                d.tap_text("^Downloads?$", attrs=("text",), timeout=10)      # "Download" on some phones (OnePlus)
                 time.sleep(1.5)
         d.tap_text(re.escape(name), attrs=("text",), timeout=15)
         d.until("document.querySelector('#paper canvas, #paper img')", 60, "the sheet")
@@ -443,14 +449,38 @@ class Smoke:
         """Save PDF: the PDF with its markups, out through Android's Save screen."""
         d = self.d
         before = self.downloads()
+        d.js("(document.getElementById('toast')||{}).textContent=''")
         d.tap_page("[data-general=save]")
         time.sleep(2)
         d.shot("save-choice")
+        in_place = None
+        if (d.js("document.getElementById('toast')?.textContent||''") or "").startswith("Saved"):
+            # A PDF the picker opened with write access is saved back into the same file, as on a computer.
+            # Save as then makes the new file through Android's Save screen.
+            in_place = Path(self.a.pdf).name
+            before = self.downloads()
+            d.tap_page("[data-general=save-menu]")
+            time.sleep(1)
+            d.js("[...document.querySelectorAll('button')].find(b=>/^Save as/.test(b.textContent.trim()))?.click()")
+            time.sleep(2)
+            d.shot("save-as-choice")
+            if d.find("^SAVE$|^Save$", attrs=("text",)) and not d.find("Save to this device"):
+                d.tap_text("^SAVE$|^Save$", attrs=("text",), timeout=15)
+                for _ in range(20):
+                    time.sleep(1)
+                    new = {n: s for n, s in self.downloads().items() if n not in before and s > 0}
+                    if new:
+                        break
+                else:
+                    raise RuntimeError("Save as made no new file in Downloads")
+                name = sorted(new)[-1]; size = new[name]
+                return {"saved_in_place": in_place, "save_as_file": name, "bytes": size}
         name, size = self._save_dialog(Path(self.a.pdf).name, before)
         annots = d.js(f"fetch('/markup-pdf/{self.review}/{self.doc}').then(r=>r.arrayBuffer()).then(b=>b.byteLength)")
         flash = d.js("document.getElementById('toast')?.textContent||''")
         d.shot("saved")
-        return {"file": name, "bytes": size, "same_as_service_pdf": size == annots, "original_bytes": Path(self.a.pdf).stat().st_size, "message": flash}
+        return {"file": name, "bytes": size, "same_as_service_pdf": size == annots, "original_bytes": Path(self.a.pdf).stat().st_size, "message": flash,
+                "saved_in_place": in_place}
 
     def excel(self):
         """The comment register as an Excel file, out through Android's Save screen."""

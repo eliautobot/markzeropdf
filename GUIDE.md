@@ -336,8 +336,10 @@ most twice a day; the request carries nothing about your computer or your record
     install it.
   - The **Android app** downloads `MarkZeroPDF-<version>-android.apk` and hands it to Android, which asks you to
     confirm the update. The first time, Android also asks whether MarkZeroPDF may install apps: turn on **Allow from
-    this source** and go back. When it is installed, tap **Open**. If you cancel, **Update now** goes straight back to
-    Android's question; the download is kept until the new version runs.
+    this source** and go back. Google Play Protect may then offer to scan the app, as it does for any app installed
+    from outside the Play Store: **Scan app** checks it and goes on with the install. When it is installed, tap
+    **Open**. If you cancel, **Update now** goes straight back to Android's question; the download is kept until the
+    new version runs.
   - The **portable zip** and a **Git checkout** get the notice with a link to the release: download the new zip, or
     `git pull`.
 - **Workspace, Updates** shows the version you have, has **Check now**, and the switch **Tell me when a new version is

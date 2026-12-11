@@ -37,6 +37,14 @@ if (bridge) {
   window.markzeroHost = {platform: 'android', save, info: () => { try { return JSON.parse(bridge.info()); } catch { return {}; } }};
   document.documentElement.classList.add('android-app');
 
+  // Newer Android WebViews (seen on 158) offer the browser's file pickers, showSaveFilePicker and the like, but in an
+  // app they do not work: Save as waits for a window that never opens, and a second save into a picked file fails.
+  // In the app every file goes through the app instead: the file input opens Android's picker, and saving goes
+  // through markzeroHost.save, as on WebViews without them.
+  for (const name of ['showOpenFilePicker', 'showSaveFilePicker', 'showDirectoryPicker']) {
+    try { Object.defineProperty(window, name, {value: undefined, configurable: true, writable: true}); } catch {}
+  }
+
   // Downloads: a link with a download name, a Blob, or a file of the service.
   const DOWNLOADS = /^\/(export|markup-pdf|pages-pdf|program-copy)(\/|$)/;
   function taken(a) {

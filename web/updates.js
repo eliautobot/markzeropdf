@@ -127,7 +127,7 @@ export function updatesUI({api, esc, modal, flash}) {
         }
         else if (job.state === 'ready') { bar.style.width = '100%'; say('Installing…'); job = await api('update_install'); continue; }
         else if (job.state === 'restarting' && job.kind === 'android') {
-          say('Android is showing the update. Confirm it there; when it is installed, tap Open to start version ' + job.version + '.');
+          say('Android is showing the update. Tap Update there (if Google Play Protect asks, choose Scan app); when it is installed, tap Open to start version ' + job.version + '.');
           await sleep(1500);
           job = (await api('update_status')).job;
           continue;

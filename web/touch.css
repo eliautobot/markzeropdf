@@ -69,6 +69,8 @@
 
   .phone-scrim { position:fixed; inset:0; z-index:50; background:rgba(0,0,0,.28) }
   .update-banner { left:8px; right:8px; transform:none; max-width:none; top:60px }
+  /* Messages such as "Saved" sit above the bottom bar and the drawers, not under them. */
+  #toast { z-index:80; bottom:calc(66px + env(safe-area-inset-bottom)) }
   .update-banner > span:not(.update-dot) { flex:1; min-width:0 }
   .update-banner .update-go { white-space:nowrap; flex:none }
   body:not(.menu-open):not(.tools-open):not(.header-open) .phone-scrim { display:none !important }
