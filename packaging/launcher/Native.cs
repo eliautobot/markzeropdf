@@ -75,6 +75,9 @@ namespace MarkZeroPDF
         const int JobObjectBasicProcessIdList = 3;
         const int JobObjectExtendedLimitInformation = 9;
         const uint JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE = 0x2000;
+        // A process may leave the job only when it is started with CREATE_BREAKAWAY_FROM_JOB: the new Setup that "Update now"
+        // starts must outlive the app it replaces. Every other process of the job still ends with it.
+        const uint JOB_OBJECT_LIMIT_BREAKAWAY_OK = 0x800;
         const int HANDLE_FLAG_INHERIT = 1;
         const int STARTF_USESTDHANDLES = 0x100;
         const uint CREATE_SUSPENDED = 0x4, CREATE_UNICODE_ENVIRONMENT = 0x400, EXTENDED_STARTUPINFO_PRESENT = 0x80000, CREATE_NO_WINDOW = 0x8000000;
@@ -168,7 +171,7 @@ namespace MarkZeroPDF
             IntPtr job = CreateJobObjectW(IntPtr.Zero, null);
             if (job == IntPtr.Zero) throw new Win32Exception();
             JOBOBJECT_EXTENDED_LIMIT_INFORMATION limits = new JOBOBJECT_EXTENDED_LIMIT_INFORMATION();
-            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            limits.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_BREAKAWAY_OK;
             if (!SetInformationJobObject(job, JobObjectExtendedLimitInformation, ref limits, Marshal.SizeOf(typeof(JOBOBJECT_EXTENDED_LIMIT_INFORMATION))))
             {
                 int error = Marshal.GetLastWin32Error();

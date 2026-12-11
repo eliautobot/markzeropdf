@@ -74,11 +74,23 @@ namespace MarkZeroPDF
             plan.StartMenuShortcut = !options.NoShortcuts;
             plan.DesktopShortcut = !options.NoShortcuts && !options.NoDesktop;
             plan.Register = !options.NoRegister;
+            if (options.Update)
+            {
+                // Update now: the installation stays set up as it is, with the shortcuts it has and listed only if it was.
+                plan.StartMenuShortcut = PointsInto(Installation.StartMenuShortcut(), plan.Folder);
+                plan.DesktopShortcut = PointsInto(Installation.DesktopShortcut(), plan.Folder);
+                plan.Register = Installation.SameFolder(Installation.RegisteredFolder(), plan.Folder);
+            }
             string newer = SetupWork.NewerVersionInPlace(plan);
             if (newer != null && !options.Downgrade)
             {
                 Say(options, "Version " + newer + " is installed, which is newer than this one (" + BuildInfo.Version + "). Add /downgrade to replace it anyway.", true);
                 return SetupOptions.NewerInstalled;
+            }
+            if (options.Update && !CloseApp(plan))
+            {
+                Say(options, "MarkZeroPDF did not close, so it was not updated.", true);
+                return SetupOptions.AppIsRunning;
             }
             if (SetupWork.RunningPrograms(plan).Count > 0)
             {
@@ -93,9 +105,58 @@ namespace MarkZeroPDF
             {
                 if (!(failure is IOException || failure is UnauthorizedAccessException || failure is InvalidDataException)) throw;
                 Say(options, "Setup could not finish: " + failure.Message, true);
+                if (options.Update) StartApp(plan.Folder);      // whatever is in place opens again: nobody is left without the app
                 return SetupOptions.Failed;
             }
+            if (options.Update) StartApp(plan.Folder);
             return SetupOptions.Done;
+        }
+
+        // ---- Update now ------------------------------------------------------------------------------------------
+
+        // Ask the MarkZeroPDF in this folder to close (MarkZeroPDF.exe --quit), then wait until none of its programs runs.
+        static bool CloseApp(SetupWork.Plan plan)
+        {
+            if (SetupWork.RunningPrograms(plan).Count == 0) return true;
+            string app = Path.Combine(plan.Folder, AppInfo.LauncherFile);
+            if (File.Exists(app))
+            {
+                try
+                {
+                    ProcessStartInfo quit = new ProcessStartInfo(app, "--quit");
+                    quit.UseShellExecute = false;
+                    quit.CreateNoWindow = true;
+                    using (Process asked = Process.Start(quit)) asked.WaitForExit(45000);
+                }
+                catch (System.ComponentModel.Win32Exception) { }
+            }
+            for (int waited = 0; waited < 90000; waited += 500)
+            {
+                if (SetupWork.RunningPrograms(plan).Count == 0) return true;
+                Thread.Sleep(500);
+            }
+            return false;
+        }
+
+        static void StartApp(string folder)
+        {
+            string app = Path.Combine(folder, AppInfo.LauncherFile);
+            if (!File.Exists(app)) return;
+            try
+            {
+                ProcessStartInfo start = new ProcessStartInfo(app);
+                start.UseShellExecute = true;
+                start.WorkingDirectory = folder;
+                using (Process.Start(start)) { }
+            }
+            catch (System.ComponentModel.Win32Exception) { }
+        }
+
+        static bool PointsInto(string shortcut, string folder)
+        {
+            if (!File.Exists(shortcut)) return false;
+            string target = Shortcut.Target(shortcut);
+            return target != null && Installation.IsInside(target, folder);
         }
 
         // ---- removing --------------------------------------------------------------------------------------------

@@ -11,6 +11,7 @@ import {pagesPanel,PAGES_MIME} from './pages-panel.js';
 import {docTools} from './doc-tools.js';
 import {pdfSaver} from './save-pdf.js';
 import {printDialog} from './print-dialog.js';
+import {updatesUI} from './updates.js';
 GlobalWorkerOptions.workerSrc='/vendor/pdf.worker.min.mjs';
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -760,6 +761,7 @@ function createDialog(anchor={}){
 function openSetup(){
  const r=encodeURIComponent(st.review);
  modal('Workspace','<label class="field">Your activity log name<input id="who" value="'+esc(actor)+'"></label><button id="savewho">Save name</button><div class="block"><h3>Projects and reviews</h3><form id="make"><label class="field">Workspace item<select id="kind"><option value="project">New project</option>'+(st.project?'<option value="review">New review in selected project</option>':'')+'</select></label><label class="field">Name<input id="name" required></label><button>Create</button></form></div>'+(st.review?'<div class="block">'+(st.project?'<h3>Add a PDF or another source</h3><label class="field">File<input type="file" id="upload"></label><button id="sendfile">Upload file</button>':'<h3>Export</h3>')+'<div class="actions"><a href="/export/'+r+'/json">Comment JSON</a><a href="/export/'+r+'/jsonl">Activity JSONL</a><a href="/export/'+r+'/xlsx">Excel register</a></div></div>':'')+'<div class="block"><h3>Agent access</h3><div class="actions"><a href="/guide" target="_blank">Team and agent guide</a><a href="/openapi.json" target="_blank">API schema</a></div></div><div class="block"><h3>Share MarkZeroPDF</h3><p class="muted">A copy of the program to send to a teammate. It holds none of your projects, documents, chats or saved connections.</p><div class="actions"><a href="/program-copy" download>Shareable copy (.zip)</a></div></div><p id="setmsg" class="err" role="status"></p>');
+ {const box=document.createElement('div');box.className='block';box.id='updates-settings';$('mb').appendChild(box);updates.settings(box);updates.check(false)}
  $('savewho').onclick=()=>{const name=$('who').value.trim();if(!name)return;actor=name;pref('actor',actor);flash('Activity name saved')};
  $('make').onsubmit=async e=>{e.preventDefault();try{const k=$('kind').value,name=$('name').value;const val=await api(k+'_create',k==='project'?{name}:{name,project:st.project});$('modal').close();if(k==='review')await catalog(val.id);else{st.catalog=await readCatalog();st.project=val.id;await loadReview('');openSetup();$('kind').value='review';$('name').focus()}}catch(err){$('setmsg').textContent=err.message}};
  if($('sendfile'))$('sendfile').onclick=sendSource;
@@ -1126,6 +1128,9 @@ function decorateLive(e){
  document.body.classList.toggle('live-pulsing',!!e&&['working','thinking','preview','draft'].includes(e.phase)&&Date.now()-e.at<120000)
 }
 if(!controller)liveUI=liveActivity({reveal:revealLive,decorate:decorateLive,blocked:liveBlocked,openChat:assistant.showActivity});
+// New versions: a notice when one is out, and Workspace > Updates. A tab that an agent drives does not show it.
+const updates=updatesUI({api,esc,modal,flash});
+if(!controller)updates.start();
 $('account').onclick=()=>connect();
 $('layout-button').onclick=e=>modules.menu(e.currentTarget);
 // The guidance row of the markup tools follows whichever tools are open.

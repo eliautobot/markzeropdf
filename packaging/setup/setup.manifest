@@ -2,7 +2,7 @@
 <!-- Tells Windows how to run Setup: with the person's own rights. Without this line Windows would ask for an
      administrator, only because the file name contains "Setup". Setup installs for one person and needs none. -->
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity type="win32" name="MarkZeroPDF.Setup" version="0.0.1.0"/>
+  <assemblyIdentity type="win32" name="MarkZeroPDF.Setup" version="0.0.2.0"/>
   <description>MarkZeroPDF Setup</description>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>

@@ -152,3 +152,20 @@ dialog::backdrop { background:rgb(15 15 15 / .35) }
 }
 @media(max-height:550px) { #assistant-panel {overflow-y:auto}.composer{flex-shrink:0} }
 
+/* New version notice and Workspace > Updates (updates.js) */
+.update-banner { position:fixed;top:64px;left:50%;transform:translateX(-50%);z-index:60;display:flex;align-items:center;gap:12px;padding:9px 10px 9px 16px;border:1px solid var(--line);border-radius:12px;background:var(--surface);color:var(--ink);box-shadow:0 10px 30px rgba(0,0,0,.14);font-size:14px;max-width:calc(100vw - 24px) }
+.update-banner[hidden] { display:none }
+.update-dot { width:9px;height:9px;border-radius:50%;background:#e5484d;box-shadow:0 0 0 4px rgba(229,72,77,.15);flex:none }
+.update-dot.done { background:#2f9e44;box-shadow:0 0 0 4px rgba(47,158,68,.15) }
+.update-banner .update-go { border:0;border-radius:8px;padding:6px 12px;background:var(--accent);color:var(--accentText);font-weight:600;cursor:pointer;text-decoration:none;font-size:13px }
+.update-banner .update-hide { border:0;background:none;color:var(--dim);font-size:18px;line-height:1;cursor:pointer;padding:2px 6px;border-radius:6px }
+.update-banner .update-hide:hover { background:var(--hover);color:var(--ink) }
+.update-notes { max-height:280px;overflow:auto;border:1px solid var(--line);border-radius:10px;padding:4px 14px;margin:10px 0;font-size:14px }
+.update-notes h4 { margin:12px 0 4px;font-size:14px }
+.update-notes ul { margin:4px 0 8px;padding-left:18px }
+.update-manual { font-size:14px;color:var(--dim) }
+.update-progress { margin:10px 0 }
+.update-bar { height:8px;border-radius:99px;background:var(--hover);overflow:hidden }
+.update-bar span { display:block;height:100%;width:0;background:var(--accent);transition:width .3s }
+.update-step { margin:8px 0 0;font-size:14px }
+.update-switch { display:flex;gap:8px;align-items:center;margin:8px 0;font-size:14px }

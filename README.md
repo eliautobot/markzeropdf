@@ -5,6 +5,8 @@
 **Review plan sets, mark them up, measure them and track every comment, with an AI assistant that can do anything
 you can do on screen.** It runs on your own computer, and your documents stay there. Free and open source.
 
+**Website and trailer:** https://eliautobot.github.io/markzeropdf/
+
 ![A plan sheet with markups, measurements and comment pins](docs/images/sheet.png)
 
 ## Download
@@ -37,6 +39,7 @@ Windows is the tested platform. The source also runs on macOS and Linux, without
   changes. Works with ChatGPT, Claude or any OpenAI-compatible server (OpenRouter, Ollama, LM Studio). AI is optional.
 - **Voice:** talk to the assistant, with speech on your computer or through OpenAI or ElevenLabs.
 - **Agents:** every operation is available through a REST API, the command line and MCP.
+- **Updates:** a notice when a new version is out, and **Update now** installs it and starts it again.
 
 | | |
 |---|---|

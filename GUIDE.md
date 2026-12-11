@@ -315,6 +315,31 @@ ChatGPT registration and credentials belong to the browser profile that connecte
 
 After sign-in, **Connections → Test connection** sends a short test phrase using the first eligible model and reports whether OpenAI returned a completed response. This check is independent of project data.
 
+## Updates
+
+MarkZeroPDF tells you when a new version is out. While the dashboard is open it asks GitHub for the latest release, at
+most twice a day; the request carries nothing about your computer or your records. A small notice then says
+**MarkZeroPDF x.y.z is available**. **Hide** puts it away for a day in that browser.
+
+- **Update now** shows the release notes, downloads the new version, checks its size and SHA-256 against the ones the
+  release publishes (a file that does not match is deleted and never used), installs it, and starts MarkZeroPDF again.
+  Your projects, documents, markups and settings are not touched.
+  - The **Windows app installed with Setup** runs the new Setup with `/update`: MarkZeroPDF closes, the new version is
+    installed in the same folder with the same shortcuts, and it opens again by itself.
+  - A **copy run from source** replaces its program files with those of `MarkZeroPDF-<version>-source.zip`, keeps the
+    old program in a zip in the records folder (`updates\program-before-<date>.zip`), and restarts. Started with
+    **Start MarkZeroPDF**, the black window starts the new version itself. When the new version needs a Python package
+    that is not installed yet, MarkZeroPDF says so instead: start it again with Start MarkZeroPDF, which offers to
+    install it.
+  - The **portable zip** and a **Git checkout** get the notice with a link to the release: download the new zip, or
+    `git pull`.
+- **Workspace, Updates** shows the version you have, has **Check now**, and the switch **Tell me when a new version is
+  out**. `MARKZERO_UPDATE_CHECK=0` turns the check off for the whole computer, for example on a machine without
+  internet access. `MARKZERO_UPDATE_REPO` points a fork at its own releases.
+- After an update, the browser says once **Updated to MarkZeroPDF x.y.z**, with a link to what is new.
+
+Agents and scripts cannot start an update: it is a control of the dashboard only.
+
 ## Recovery and verification
 
 Run `python qc.py backup review-backup.zip` with the live workspace selected. The command snapshots SQLite and verifies every referenced source and stamp image while creating the archive. Markups travel inside the database. Supply a new filename on a local filesystem that supports hard links. To verify recovery, run `python qc.py restore review-backup.zip recovered-data` into a new directory. Start a second service with `MARKZERO_DATA` set to the recovered directory and a different port to inspect it. The archive contains review files and comment history.

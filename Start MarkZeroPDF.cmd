@@ -53,9 +53,32 @@ if errorlevel 1 (
 if errorlevel 1 goto failed
 
 :run
-%PY% -B qc.py serve --open
+rem Exit code 75 means MarkZeroPDF updated itself (Workspace, Updates): the new version is started right away.
+set "MARKZERO_RESTART_EXIT=75"
+set "OPEN=--open"
+if /i "%~1"=="restarted" set "OPEN="
+%PY% -B qc.py serve %OPEN%
+:served
+if errorlevel 75 goto updated
 if errorlevel 1 goto failed
 exit /b 0
+
+:updated
+rem A newer copy of this script waits beside it when the update changed it. Windows reads a script while it runs, so
+rem the whole block below is read before the new script takes this one's place and starts in a new window.
+if exist "Start MarkZeroPDF.cmd.next" (
+  move /y "Start MarkZeroPDF.cmd.next" "Start MarkZeroPDF.cmd" >nul
+  start "MarkZeroPDF" cmd /c call "%~f0" restarted
+  exit
+)
+echo.
+echo MarkZeroPDF was updated. Starting the new version...
+%PY% -B qc.py check
+if errorlevel 4 goto failed
+if errorlevel 3 goto install
+if errorlevel 1 goto failed
+%PY% -B qc.py serve
+goto served
 
 :failed
 echo.

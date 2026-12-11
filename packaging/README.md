@@ -191,12 +191,28 @@ UTF-8 on every computer, so the name of a file arrives as it is, whatever its le
 | `/nodesktop` | Make no desktop shortcut. |
 | `/noregister` | Install a separate copy: it is not listed in "Installed apps" and not offered for PDF files, and the listed installation is left as it is. |
 | `/downgrade` | With `/quiet`: replace a newer installed version with this one. |
+| `/update` | Used by **Update now** in the app (implies `/quiet`): close the MarkZeroPDF in `/dir`, update it with its shortcuts and its listing in Windows as they are, and start it again. When the install fails, the old version opens again. |
 | `/uninstall` | Remove MarkZeroPDF. With `/quiet` the review records are always kept. |
 
 Exit codes: 0 done, 1 failed, 2 the command line was not understood, 3 MarkZeroPDF is running (close it and
 run Setup again), 4 a newer version is installed, 5 cancelled by the person.
 
 An installation's own `Uninstall.exe` takes `/quiet` too.
+
+## Updates
+
+**Update now** in the app (see the Guide, Updates) downloads the new `MarkZeroPDF-Setup-<version>.exe` from the GitHub
+release into the records folder, checks its size and SHA-256 against the release, and starts it as
+`Setup.exe /update /dir "<the installation's folder>"`. The launcher runs the service in a Windows job that ends all of
+its processes when the launcher quits; the job allows a process to leave it only when it is started with
+`CREATE_BREAKAWAY_FROM_JOB`, which is how the new Setup outlives the app it replaces. Setup then asks the running copy
+to close (`MarkZeroPDF.exe --quit`), waits for its programs to end, installs, and starts `MarkZeroPDF.exe` again. The
+portable zip has no Setup in its folder and is updated by hand.
+
+Every release carries four files, made by the build: `MarkZeroPDF-Setup-<version>.exe`,
+`MarkZeroPDF-<version>-portable.zip`, `MarkZeroPDF-<version>-source.zip` (the program alone, which a copy run from
+source installs over itself) and `SHA256SUMS`. GitHub also publishes a SHA-256 for every file of a release; the app
+uses that, or the line in `SHA256SUMS` when GitHub has none. A file without a checksum is never installed.
 
 ## Opening PDFs from Windows
 

@@ -43,10 +43,11 @@ import pages
 import printing
 import distribution
 import workspace_lock
+import updates
 from chatgpt_account import Account
 from store import Problem, HOME, STATES, pack
 
-VERSION="0.0.1"
+VERSION="0.0.2"
 UPLOAD_LIMIT=160*1024*1024                  # the largest request that carries a file. The file travels as base64 inside it,
 FILE_LIMIT=(UPLOAD_LIMIT-8192)*3//4
 OPENED_BY_HAND="open"   # how the open command names itself to the service, and how the log names it         # four characters for every three bytes, which leaves this much for the file itself.
@@ -245,7 +246,7 @@ class Handler(BaseHTTPRequestHandler):
     def do_POST(self):
         try:
             self.local();op=self.path.removeprefix("/api/")
-            internal={"chatgpt_status","chatgpt_login","chatgpt_logout","chatgpt_models","chatgpt_run","chatgpt_test","export_view","agent_access"}|install_speech.PRIVATE|openai_voice.PRIVATE|workspace_agent.PRIVATE|inference.PRIVATE|claude_models.PRIVATE|decisions.PRIVATE
+            internal={"chatgpt_status","chatgpt_login","chatgpt_logout","chatgpt_models","chatgpt_run","chatgpt_test","export_view","agent_access"}|install_speech.PRIVATE|openai_voice.PRIVATE|workspace_agent.PRIVATE|inference.PRIVATE|claude_models.PRIVATE|decisions.PRIVATE|updates.PRIVATE
             if not self.path.startswith("/api/") or op not in OPS.keys()|internal:raise Problem("Unknown operation",404)
             if self.headers.get_content_type()!="application/json":raise Problem("Send application/json",415)
             count=int(self.headers.get("Content-Length","0"))
@@ -300,6 +301,7 @@ class Handler(BaseHTTPRequestHandler):
 
     def dashboard(self,op,p):
         if op=="agent_access":return self.reply(agent_access(self.server.server_port))
+        if op in updates.PRIVATE:return self.reply(updates.operation(op,p))
         if op in install_speech.PRIVATE:
             self.account()    # only a browser that has opened the connections on this computer starts a download
             return self.reply(install_speech.operation(op))
@@ -584,12 +586,20 @@ def main():
         except Problem:
             server.server_close()
             raise
+        try:updates.tidy()
+        except OSError:pass
         url=f"http://127.0.0.1:{server.server_port}";print(url,flush=True)
         if args.open:threading.Timer(.4,webbrowser.open,args=[url]).start()
+        restarting=[]
+        def restart_soon():
+            # An update replaced the program: stop once the reply that says so has gone out, then start the new version.
+            restarting.append(True);threading.Timer(.8,server.shutdown).start()
+        updates.restart=restart_soon
         try:server.serve_forever()
         except KeyboardInterrupt:pass
         finally:
             release();server.server_close()
+        if restarting:updates.relaunch(server.server_port)
         return
     if args.cmd=="mcp":return mcp(args.url,args.actor)
     if args.cmd=="tools":result={n:{"description":d[0],"schema":schema(n)} for n,d in OPS.items()}

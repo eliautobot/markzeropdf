@@ -7,6 +7,8 @@ What it makes in <folder>:
     MarkZeroPDF\\                          the app folder: MarkZeroPDF.exe, its own Python, the program, licenses
     MarkZeroPDF-<version>-portable.zip    that folder zipped, to run without installing
     MarkZeroPDF-Setup-<version>.exe       the Setup program with the same folder inside
+    MarkZeroPDF-<version>-source.zip      the program alone, for copies run from source (their Update now uses it)
+    SHA256SUMS                            the SHA-256 of those three files, for the release
     build-report.json                     what was built, from what, and anything left out
 
 Nothing is downloaded. The private Python is a copy of the Python that runs this script. The packages are the
@@ -18,6 +20,7 @@ import ast
 import compileall
 import ctypes
 import fnmatch
+import hashlib
 import json
 import os
 from pathlib import Path, PurePosixPath
@@ -691,6 +694,14 @@ def build_launcher(compiler, work, stage, version, icon, variant):
                            "three files out of that folder.") from None
 
 
+def sha256_of(path):
+    digest = hashlib.sha256()
+    with open(path, "rb") as f:
+        for chunk in iter(lambda: f.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
 def build_setup(compiler, work, out, version, icon, payload):
     """Compile the Setup program twice: small, as the uninstaller it leaves behind, and with the app inside."""
     sources = [*sorted((PACKAGING / "common").glob("*.cs")), *sorted((PACKAGING / "setup").glob("*.cs"))]
@@ -885,12 +896,19 @@ def build(out_folder):
         setup, uninstaller_size, warnings = build_setup(compiler, work, out, version, icon, portable)
         report["warnings"] += [f"C# compiler, Setup: {line}" for line in warnings]
         say(f"   {portable.name} and {setup.name}")
+        # The program alone: a copy run from source updates itself with this file (updates.py).
+        source = out / f"{APP}-{version}-source.zip"
+        distribution.package(version, source)
+        sums = "".join(f"{sha256_of(path)}  {path.name}\n" for path in (setup, portable, source))
+        (out / "SHA256SUMS").write_text(sums, encoding="utf-8", newline="\n")
+        say(f"   {source.name} and SHA256SUMS")
 
     files, size = folder_size(stage)
     report["outputs"] = {
         "app_folder": dict(path=str(stage), files=files, bytes=size),
         "portable_zip": dict(path=str(portable), bytes=portable.stat().st_size),
         "setup": dict(path=str(setup), bytes=setup.stat().st_size, uninstaller_bytes=uninstaller_size),
+        "source_zip": dict(path=str(source), bytes=source.stat().st_size),
     }
     report["seconds"] = round(time.time() - started)
     report["finished"] = True
@@ -901,6 +919,7 @@ def build(out_folder):
     say(f"  {stage}\\   {files} files, {megabytes(size)}")
     say(f"  {portable.name}   {megabytes(portable.stat().st_size)}")
     say(f"  {setup.name}   {megabytes(setup.stat().st_size)}   (the uninstaller it leaves behind is {uninstaller_size // 1024} KB)")
+    say(f"  {source.name}   {megabytes(source.stat().st_size)}   (for copies run from source)")
     say(f"  App window: {description}")
     say(f"  Python packages inside: " + ", ".join(f"{entry['name']} {entry['version']}" for entry in report["packages"]))
     for entry in report["left_out"]:

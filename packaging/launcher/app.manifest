@@ -2,7 +2,7 @@
 <!-- Tells Windows how to run MarkZeroPDF.exe: with the person's own rights (never as administrator), with
      sharp text on high-resolution screens, with long file paths allowed, and with the current look of buttons. -->
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity type="win32" name="MarkZeroPDF.Launcher" version="0.0.1.0"/>
+  <assemblyIdentity type="win32" name="MarkZeroPDF.Launcher" version="0.0.2.0"/>
   <description>MarkZeroPDF</description>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>

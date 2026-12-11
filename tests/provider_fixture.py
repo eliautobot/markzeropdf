@@ -12,6 +12,9 @@ if os.environ.get("REVIEW_TEST_AUDIO") and os.environ.get("REVIEW_TEST_CAPTURE_P
         dest.writeframes(src.readframes(src.getnframes()))
         dest.writeframes(bytes(src.getframerate()*src.getsampwidth()*src.getnchannels()*4))
 os.environ["MARKZERO_DATA"]=str(root/"store")
+# Browser tests never ask GitHub for new versions, unless a test stands in for it (REVIEW_TEST_UPDATES = its address).
+if os.environ.get("REVIEW_TEST_UPDATES"):os.environ["MARKZERO_UPDATE_API"]=os.environ["REVIEW_TEST_UPDATES"]
+else:os.environ["MARKZERO_UPDATE_CHECK"]="0"
 import chatgpt_account as auth
 import review_agent as agent
 import qc,store
@@ -154,6 +157,12 @@ class FixturePrinters:
                                               size=[round(page.rect.width/72,2),round(page.rect.height/72,2)]))+"\n")
             job.sheet_sent()
 printing._SYSTEM=FixturePrinters()
+if os.environ.get("REVIEW_TEST_UPDATES"):
+    # The fixture runs from the program folder itself: an update test must not replace it. The copy acts as a source copy
+    # whose install step is recorded instead of carried out, and the version it reports is the one the test names.
+    qc.VERSION=os.environ.get("REVIEW_TEST_UPDATE_FROM","0.0.1")
+    qc.updates.kind=lambda home=None:"source"
+    qc.updates.apply_source=lambda path,version,home=None:{"replaced":3,"backup":"none","restart":True}
 store.initialize()
 for op,args in [("project_create",dict(id="P",name="Browser fixture")),("review_create",dict(id="R",project="P",name="Fixture review")),
     ("source_add",dict(review="R",id="N",name="fixture.md",content="bWFyayB0aGUgZml4dHVyZQ==")),

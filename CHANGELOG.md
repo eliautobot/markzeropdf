@@ -2,6 +2,18 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## 0.0.2
+
+- **Updates from inside the app.** MarkZeroPDF checks for a new version (at most twice a day, and only when the
+  dashboard is open) and shows a small notice with the release notes. **Update now** downloads the new version, checks
+  its SHA-256 against the release, installs it and starts it again: the Windows app installed with Setup runs the new
+  Setup, and a copy run from source replaces its program files, keeps a backup of the old ones, and restarts. The
+  portable zip and Git checkouts get the notice with a link to the release. **Workspace, Updates** shows the version,
+  has **Check now**, and a switch to turn the check off; `MARKZERO_UPDATE_CHECK=0` turns it off for the computer.
+- Setup has an `/update` switch: it closes the running MarkZeroPDF, updates it with its shortcuts and listing as they
+  are, and starts it again.
+- Every release carries `MarkZeroPDF-<version>-source.zip` (the program alone) and a `SHA256SUMS` file.
+
 ## 0.0.1
 
 The first public release, under the GNU AGPL-3.0-or-later.

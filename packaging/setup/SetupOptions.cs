@@ -11,6 +11,7 @@ namespace MarkZeroPDF
         public bool NoDesktop;      // no Desktop shortcut
         public bool NoRegister;     // a side-by-side copy: not listed in Windows, and the listed installation is left alone
         public bool Downgrade;      // with /quiet: replace a newer installed version
+        public bool Update;         // Update now in MarkZeroPDF: close it, update it as it is set up, start it again (implies /quiet)
         public bool Help;
         public string Folder;       // where to install, or which installation to remove
         public int FinishFor;       // used by Setup itself: the second step of removing, started by the process with this id
@@ -31,6 +32,8 @@ namespace MarkZeroPDF
             "  /noregister        Install a separate copy: do not list it in Windows \"Installed apps\" and\r\n" +
             "                     leave the listed installation as it is.\r\n" +
             "  /downgrade         With /quiet: replace a newer installed version with this one.\r\n" +
+            "  /update            Used by Update now in MarkZeroPDF: close the copy in /dir (or the one installed),\r\n" +
+            "                     update it with its shortcuts and listing as they are, and start it again. Implies /quiet.\r\n" +
             "  /uninstall         Remove MarkZeroPDF. Review records are kept; only the window asks about them.";
 
         public static SetupOptions Parse(string[] arguments)
@@ -38,7 +41,8 @@ namespace MarkZeroPDF
             SetupOptions options = new SetupOptions();
             // Looked for first, so that a mistake elsewhere on the command line still opens no window.
             foreach (string argument in arguments)
-                if (String.Equals(argument.TrimStart('/', '-'), "quiet", StringComparison.OrdinalIgnoreCase)) options.Quiet = true;
+                if (String.Equals(argument.TrimStart('/', '-'), "quiet", StringComparison.OrdinalIgnoreCase) ||
+                    String.Equals(argument.TrimStart('/', '-'), "update", StringComparison.OrdinalIgnoreCase)) options.Quiet = true;
             for (int index = 0; index < arguments.Length; index++)
             {
                 string name = arguments[index], value = null;
@@ -62,6 +66,7 @@ namespace MarkZeroPDF
                     case "nodesktop": options.NoDesktop = true; break;
                     case "noregister": options.NoRegister = true; break;
                     case "downgrade": options.Downgrade = true; break;
+                    case "update": options.Update = true; options.Quiet = true; break;
                     case "records": options.Records = true; break;
                     case "help": case "?": case "h": options.Help = true; break;
                     case "dir":
