@@ -5,7 +5,7 @@
 **Review plan sets, mark them up, measure them and track every comment, with an AI assistant that can do anything
 you can do on screen.** It runs on your own computer, and your documents stay there. Free and open source.
 
-**Website and trailer:** https://eliautobot.github.io/markzeropdf/
+**Website and trailer:** https://markzeropdf.com
 
 ![A plan sheet with markups, measurements and comment pins](docs/images/sheet.png)
 
