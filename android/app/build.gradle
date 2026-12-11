@@ -21,7 +21,7 @@ def setting = { String prop, String env, def fallback = null ->
 }
 def cache = setting('markzeroAndroidCache', 'MARKZERO_ANDROID_CACHE', "${System.getProperty('user.home')}/.cache/markzeropdf-android")
 def wheels = "${cache}/wheels"
-def buildPython = setting('markzeroBuildPython', 'MARKZERO_BUILD_PYTHON', null)
+def hostPython = setting('markzeroBuildPython', 'MARKZERO_BUILD_PYTHON', null)
 
 // The version is qc.py's VERSION line: x.y.z, and the version code x*1000000 + y*1000 + z.
 def qcVersion = (new File(repo, 'qc.py').text =~ /(?m)^VERSION="(\d+)\.(\d+)\.(\d+)"\s*$/)
@@ -34,9 +34,12 @@ def code = parts[0] * 1000000 + parts[1] * 1000 + parts[2]
 def keystore = setting('markzeroKeystore', 'MARKZERO_KEYSTORE', null)
 def keystorePasswordFile = setting('markzeroKeystorePasswordFile', 'MARKZERO_KEYSTORE_PASSWORD_FILE', null)
 
+// The NDK of the wheels (packaging/android/pins.sh), so the libraries in the APK are built and stripped alike.
+def ndkPinned = (new File(repo, 'packaging/android/pins.sh').text =~ /(?m)^NDK_VERSION=(\S+)/)
 android {
     namespace 'com.markzeropdf.app'
     compileSdk 35
+    if (ndkPinned.find()) ndkVersion ndkPinned.group(1)
     defaultConfig {
         applicationId 'com.markzeropdf.app'
         minSdk 24
@@ -98,7 +101,7 @@ def bundleTask = tasks.register('markzeroBundle', Exec) {
     inputs.file(new File(repo, 'packaging/android/make_bundle.py'))
     inputs.file(new File(repo, 'packaging/android/pins.sh'))
     outputs.dir(bundleDir)
-    def python = buildPython ?: 'python3.13'
+    def python = hostPython ?: 'python3.13'
     def args = [python, '-I', new File(repo, 'packaging/android/make_bundle.py').path, new File(bundleDir, 'markzero.zip').path,
                 '--repo', repo, '--cache', cache]
     if (versionText != "${qcVersion.group(1)}.${qcVersion.group(2)}.${qcVersion.group(3)}") args += ['--version', versionText]
@@ -109,7 +112,7 @@ tasks.named('preBuild') { dependsOn bundleTask }
 chaquopy {
     defaultConfig {
         version = '3.13'
-        if (buildPython) { buildPython(buildPython) }
+        if (hostPython) { buildPython(hostPython) }
         pip {
             options '--find-links', "${wheels}/arm64-v8a"
             options '--find-links', "${wheels}/x86_64"

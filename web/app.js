@@ -13,6 +13,7 @@ import {pdfSaver} from './save-pdf.js';
 import {printDialog} from './print-dialog.js';
 import {updatesUI} from './updates.js';
 import './android.js';
+import {sheetTouch,phoneChrome} from './touch.js';
 GlobalWorkerOptions.workerSrc='/vendor/pdf.worker.min.mjs';
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -311,7 +312,10 @@ function sheetNavigation(area){
   pan=null
  };
  area.addEventListener('pointerup',finish);area.addEventListener('pointercancel',finish);
- area.addEventListener('auxclick',e=>{if(e.button===1)e.preventDefault()})
+ area.addEventListener('auxclick',e=>{if(e.button===1)e.preventDefault()});
+ // A finger moves the sheet, two fingers pinch it, a long press opens the menu (touch.js). A mouse is not affected.
+ sheetTouch(area,{zoom:()=>st.zoom,setZoom,drawing:()=>st.adding||markupLayer.active()||markupLayer.boxing(),
+  takes:e=>!!e.target.closest?.('[data-handle],g.markup.selected'),cancelDrawing:()=>markupLayer.cancelStroke()})
 }
 function pinVisibility(){return pref('pins')||(inView().filter(r=>r.x!=null).length>12?'selected':'all')}
 function pins(){
@@ -1138,6 +1142,7 @@ $('layout-button').onclick=e=>modules.menu(e.currentTarget);
 modules.onChange(()=>markupLayer.refresh());
 $('assistant-toggle').onclick=()=>assistant.show();
 $('home').onclick=$('projects-button').onclick=safe(async()=>{await home.show(homeKey());controller?.report({action:'view',mode:'projects',project:st.project||undefined});assistant.update()});
+phoneChrome({markupTool:()=>markupLayer.toolName()});
 document.querySelector('.mobile-menu').onclick=e=>{const open=document.body.classList.toggle('menu-open');e.currentTarget.setAttribute('aria-expanded',String(open))};
 $('queue').addEventListener('click',e=>{if(e.target.closest('button')&&innerWidth<=760){document.body.classList.remove('menu-open');document.querySelector('.mobile-menu').setAttribute('aria-expanded','false')}});
 try{

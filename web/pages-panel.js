@@ -277,6 +277,10 @@ export function pagesPanel(host) {
     const x = keyed && box ? box.left + box.width / 2 : e.clientX, y = keyed && box ? box.top + box.height / 2 : e.clientY;
     const entries = [];
     if (n) entries.push({label: 'Go to page ' + n, run: () => host.go(n)}, null);
+    // A finger cannot drag a page as a mouse does: on a touch screen the menu moves the chosen pages instead.
+    if (chosen.length && matchMedia('(pointer: coarse)').matches) entries.push(
+      {label: many ? 'Move ' + chosen.length + ' pages earlier' : 'Move page earlier', run: () => shift(-1), disabled: first <= 1 && chosen.every((p, i) => p === i + 1)},
+      {label: many ? 'Move ' + chosen.length + ' pages later' : 'Move page later', run: () => shift(1), disabled: last >= count() && chosen.every((p, i) => p === count() - chosen.length + 1 + i)}, null);
     entries.push({label: many ? 'Copy ' + chosen.length + ' pages' : 'Copy page', keys: MOD + 'C', run: () => copy(chosen), disabled: !chosen.length},
       {label: 'Paste before', run: () => paste(clip, first), disabled: !clip},
       {label: 'Paste after', keys: MOD + 'V', run: () => paste(clip, last + 1), disabled: !clip},

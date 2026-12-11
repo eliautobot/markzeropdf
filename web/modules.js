@@ -62,7 +62,7 @@ function tidy(raw) {
 export function moduleDock({api, pref, flash}) {
   const app = document.getElementById('workspace'), parts = document.getElementById('module-parts'), floats = document.getElementById('float-layer');
   const docks = Object.fromEntries([...ROWS, ...SIDES].map(area => [area, app.querySelector('.dock[data-area="' + area + '"]')]));
-  const phone = matchMedia('(max-width:760px)');
+  const phone = matchMedia('(max-width:760px), (max-height:500px) and (pointer:coarse)');      // PHONE_QUERY of touch.js
   const frames = new Map(), rowNodes = {top: [], bottom: []}, listeners = [];
   let layout = tidy(DEFAULT), revision = null, sheet = false, waiting = 0, chain = Promise.resolve(), move = null, quiet = false, carried = {id: '', at: 0};
   try { const kept = JSON.parse(pref('layout') || 'null'); if (kept) layout = tidy(kept); } catch { /* an unreadable copy: the default stands until the service answers */ }

@@ -70,8 +70,9 @@ if (bridge) {
     if (menu && menu.offsetParent) { menu.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); menu.hidden = true; return true; }
     const dialogs = [...document.querySelectorAll('dialog[open]')];
     if (dialogs.length) { dialogs[dialogs.length - 1].close(); return true; }
-    const drawer = document.querySelector('.drawer-open');
-    if (drawer) { drawer.classList.remove('drawer-open'); document.dispatchEvent(new CustomEvent('markzero-drawer-closed')); return true; }
+    if (['menu-open', 'tools-open', 'header-open'].some(c => document.body.classList.contains(c))) {
+      document.dispatchEvent(new CustomEvent('markzero-drawer-closed')); return true;
+    }
     const panel = document.getElementById('assistant-panel');
     if (panel && !panel.hidden) { document.getElementById('assistant-toggle')?.click(); return true; }
     return false;

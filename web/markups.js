@@ -33,7 +33,10 @@ const MEASURES = [
 ];
 const ICONS = {
   table: icon('<rect x="3" y="4" width="14" height="12" rx="1.2"/><path d="M3 8h14M3 12h14M8 8v8"/>'),
+  box: icon('<rect x="3.5" y="3.5" width="13" height="13" rx="1" stroke-dasharray="2.6 2"/><path d="M11 11l5.5 5.5"/>'),
 };
+// A touch screen is the main pointer: bigger handles, and a finger needs more room to hit a thin line.
+const COARSE = matchMedia('(pointer: coarse)');
 const MEASURE_TYPES = MEASURES.map(t => t[0]);
 const BOXED = ['text', 'callout'];                               // one kind of box: it is a callout while it has arrows
 const PLACED = ['stamp', 'image'];                               // chosen first, then placed with a click
@@ -87,6 +90,9 @@ export function markupTools(host) {
   let sheet = null;                                 // what scale_get says about this sheet: its scale, its paper and the units on offer
   let revision = null, loadSeq = 0, drag = null, draft = null, press = null, band = null, placing = null, tipFor = '', saving = 0, nudgeTimer = 0, nudgeBase = null;
   let history = {undo: [], redo: []}, reloadLater = false, pointer = null, tap = null, wanted = null, rightDown = false, inPlace = false, pastes = 0;
+  // Touch screens: a finger on a markup that is not selected moves the sheet, and a tap selects it (touchTap). The
+  // "Select area" switch makes the next drag on bare sheet a selection box, as a right-drag does with a mouse (boxing).
+  let touchTap = null, boxing = false;
   let clip = readClip(pref('clip'));
 
   // --- toolbar -------------------------------------------------------------------------------------------------
@@ -99,8 +105,10 @@ export function markupTools(host) {
      Undo, redo, delete, showing the markups and saving serve the whole document: they are in the bar along the top of the
      screen, which works them through the functions this returns. */
   bar.innerHTML = '<div class="markup-row"><span class="kicker">Markup</span><div class="markup-tools">' + TOOLS.map(toolButton).join('') + '</div>' +
+    '<button type="button" data-act="box" class="touch-only" aria-pressed="false" title="Drag on the sheet to select the markups in an area (a right-drag with a mouse)">' + ICONS.box + '<span>Select area</span></button>' +
     '<span class="spacer"></span><span class="markup-count"></span></div>' +
-    '<div class="markup-row markup-second"><span class="markup-hint" role="status" aria-live="polite"><span></span></span><div class="markup-props"></div></div>' +
+    '<div class="markup-row markup-second"><span class="markup-hint" role="status" aria-live="polite"><span></span></span>' +
+    '<span class="touch-finish" hidden><button type="button" data-act="finish" class="primary">Finish</button><button type="button" data-act="drop">Cancel</button></span><div class="markup-props"></div></div>' +
     '<input type="file" accept="image/*" data-picture hidden aria-label="Picture to place on the sheet">';
   const measureBar = document.createElement('div');
   measureBar.className = 'markup-bar measure-bar';
@@ -257,6 +265,7 @@ export function markupTools(host) {
     if (!PLACED.includes(next)) placing = null;
     if (next !== 'tip') tipFor = '';
     tool = next; sticky = keep;
+    if (boxing && next !== 'select') setBoxing(false);
     if (next !== 'select') host.cancelPin();
     if (!['select', 'tip'].includes(next)) setSelection([]);
     if (MEASURE_TYPES.includes(next) && !host.toolsOpen('measure')) host.showMeasure(true);
@@ -306,7 +315,7 @@ export function markupTools(host) {
     // A highlight tints whatever lies under it, the sheet and other markups alike, as it does in the exported PDF.
     // The setting sits on the markup's own group: inside a group that glows or fades it would reach no further than that group.
     if (tint) group.style.mixBlendMode = 'multiply';
-    const reach = Math.max(10 / scale(), 3), hits = [];
+    const reach = Math.max((COARSE.matches ? 22 : 10) / scale(), 3), hits = [];
     // A text box, stamp or picture is picked anywhere inside its box. Its arrows and outline lie on top of that.
     if (m.rect && (BOXED.includes(m.type) || PLACED.includes(m.type))) hits.push(el('rect', {x: m.rect[0] * view.w, y: m.rect[1] * view.h, width: (m.rect[2] - m.rect[0]) * view.w, height: (m.rect[3] - m.rect[1]) * view.h, class: 'hit', fill: 'transparent', 'pointer-events': 'all'}));
     for (const [node, s] of shapeNodes(shapes)) {
@@ -368,7 +377,7 @@ export function markupTools(host) {
     if (!pickLayer) return;
     pickLayer.replaceChildren();
     const rows = visible ? chosenRows() : [];
-    const s = scale(), size = 9 / s, pad = 3 / s;
+    const s = scale(), size = (COARSE.matches ? 22 : 9) / s, pad = 3 / s;
     for (const m of rows) {
       const g = preview?.get(m.id) || geometryOf(m), bare = boxless.has(m.id), picked = arrows.get(m.id);
       // A callout whose arrows alone are selected shows no frame around its text box.
@@ -612,6 +621,8 @@ export function markupTools(host) {
     return [clamp(a[0] + (dx < 0 ? -side : side) / view.w), clamp(a[1] + (dy < 0 ? -side : side) / view.h)];
   }
   function showDraft() {
+    const finish = bar.querySelector('.touch-finish');
+    if (finish) finish.hidden = draft?.kind !== 'clicks';
     if (!draftLayer) return;
     draftLayer.replaceChildren();
     const s = scale(), w = view.w, h = view.h;
@@ -739,6 +750,10 @@ export function markupTools(host) {
     over.focus({preventScroll: true});              // keyboard shortcuts now act on the sheet
     if (tool === 'select') {
       if (!handle && !group) return;
+      if (e.pointerType === 'touch' && !handle && !selection.has(group.dataset.id)) {
+        touchTap = {id: group.dataset.id, part: e.target.dataset?.part, x: e.clientX, y: e.clientY};
+        return;                                       // the sheet moves under this finger; a tap selects (see the click below)
+      }
       e.preventDefault(); e.stopPropagation();
       closeEditor(true);
       const id = handle ? [...selection][0] : group.dataset.id, grip = handle?.dataset.handle || '';
@@ -963,8 +978,8 @@ export function markupTools(host) {
       closeEditor(true);
       const tip = handle?.dataset.handle.startsWith('tip') ? 'tip:' + handle.dataset.handle.slice(3) : '';
       press = {pointer: e.pointerId, menu: true, start: at(e), x: e.clientX, y: e.clientY, id: handle ? [...selection][0] : group?.dataset.id || '', part: tip || e.target.dataset?.part || '', add: e.shiftKey || e.ctrlKey || e.metaKey};
-    } else if (e.button === 0 && tool === 'select' && bare && e.shiftKey) {
-      // Shift and a drag on bare sheet draws the same box, for a touchpad or a pen.
+    } else if (e.button === 0 && tool === 'select' && bare && (e.shiftKey || boxing)) {
+      // Shift and a drag on bare sheet draws the same box, for a touchpad or a pen; on a touch screen after Select area.
       e.preventDefault(); e.stopPropagation();
       press = {pointer: e.pointerId, menu: false, start: at(e), x: e.clientX, y: e.clientY, id: '', part: '', add: true};
     } else {
@@ -998,6 +1013,7 @@ export function markupTools(host) {
         if (got.tips.length) held.tips.set(m.id, new Set([...(held.tips.get(m.id) || []), ...got.tips]));
       }
       setSelection(ids, held);
+      if (boxing) setBoxing(false);                   // one box per tap on Select area
     } else if (was.menu && e.type === 'pointerup') openMenu(was, e.clientX, e.clientY);
     settle();
   }
@@ -1278,7 +1294,16 @@ export function markupTools(host) {
     else if (d.act === 'add-arrow') { const m = single(); if (m) startTip(m.id); }
     else if (d.act === 'scale') { if (view && sheet) scaleDialog(host, sheetContext(), () => load()); }
     else if (d.act === 'table') { if (view && sheet) measurementsDialog(host, sheetContext()); }
+    else if (d.act === 'box') { if (tool !== 'select') setTool('select'); setBoxing(!boxing); }
+    else if (d.act === 'finish') { if (draft?.kind === 'clicks') finishDraft(true); }
+    else if (d.act === 'drop') { finishDraft(false); setTool('select'); }
   };
+  function setBoxing(on) {
+    boxing = !!on && !!view;
+    act('box')?.setAttribute('aria-pressed', String(boxing));
+    over?.classList.toggle('boxing', boxing);
+    hint(boxing ? 'Drag across the markups to select them.' : HINTS[tool]);
+  }
   for (const one of bars) {
     one.addEventListener('click', onBarClick);
     one.addEventListener('dblclick', e => { const b = e.target.closest('[data-tool]'); if (b && b.dataset.tool !== 'select' && !PLACED.includes(b.dataset.tool) && !b.disabled) setTool(b.dataset.tool, true); });
@@ -1400,6 +1425,12 @@ export function markupTools(host) {
     paper.addEventListener('pointercancel', onSheetUp);
     paper.addEventListener('pointerleave', () => { pointer = null; });
     paper.addEventListener('click', e => {
+      if (touchTap) {
+        const hit = touchTap; touchTap = null;
+        if (Math.hypot(e.clientX - hit.x, e.clientY - hit.y) < 12 && items.has(hit.id) && tool === 'select') {
+          justThis(hit.id, partAt({dataset: {part: hit.part}}, items.get(hit.id))); settle(); return;
+        }
+      }
       // A click on bare sheet clears the selection. Dragging the sheet to move around keeps it.
       const still = tap && Math.hypot(e.clientX - tap[0], e.clientY - tap[1]) < 5;
       tap = null;
@@ -1457,7 +1488,7 @@ export function markupTools(host) {
     rescale() {
       // Zoom changes only how wide a pointer target is, how big the handles are and where a comment tab has room. The drawings scale by themselves.
       if (!view || !over?.isConnected) return;
-      const reach = Math.max(10 / scale(), 3);
+      const reach = Math.max((COARSE.matches ? 22 : 10) / scale(), 3);
       for (const hit of over.querySelectorAll('path.hit')) hit.setAttribute('stroke-width', Math.max(Number(hit.dataset.w) || 0, reach));
       for (const m of items.values()) if (m.comment) drawTab(m);
       drawSelection(drag?.now || undefined);
@@ -1484,5 +1515,10 @@ export function markupTools(host) {
       for (const m of items.values()) if (m.comment) drawTab(m);
     },
     active: () => tool !== 'select',
+    boxing: () => boxing,
+    // The tool in hand by its short name ('' for Select), for the phone's Tools button.
+    toolName: () => tool === 'select' ? '' : ([...TOOLS, ...MEASURES].find(t => t[0] === tool)?.[1] || tool).split(/[:(]/)[0].trim(),
+    // A second finger arrived: drop the stroke the first one began (a pinch follows).
+    cancelStroke: () => { if (!over) return; drag = null; if (draft && draft.kind !== 'clicks') draft = null; band = null; press = null; redrawAll(); showDraft(); settle(); },
   };
 }
