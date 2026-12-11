@@ -56,5 +56,9 @@ Windows is the tested platform. The source also runs on macOS and Linux, without
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The PDF engine, PyMuPDF, is under the AGPL-3.0: see
-[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Copyright (C) 2026 MarkZeroPDF contributors. Licensed under the GNU Affero General Public License v3.0 or later
+(`AGPL-3.0-or-later`), see [LICENSE](LICENSE).
+
+You may use, modify and share MarkZeroPDF. If you change it and pass it on, or let others use it over a network,
+you must offer them the source code of your version under the same license. Third-party components keep their own
+licenses: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

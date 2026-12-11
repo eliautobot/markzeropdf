@@ -335,7 +335,7 @@ came from python.org, because its files are copied unchanged.
 
 ## Licenses of what is inside
 
-MarkZeroPDF itself is under the MIT License. The app folder also contains the following, each under its own
+MarkZeroPDF itself is under the GNU AGPL-3.0-or-later. The app folder also contains the following, each under its own
 license. The build copies every license text into `licenses\` and writes `licenses\THIRD-PARTY-NOTICES.txt`,
 which names each part, its version, its license and where its text is.
 
@@ -350,12 +350,10 @@ which names each part, its version, its license and where its text is.
 
 The list of packages follows `requirements.txt`, so trust `THIRD-PARTY-NOTICES.txt` of the build over this table.
 
-About the AGPL: PyMuPDF is not under a permissive license. In short, and without this being legal advice:
-whoever passes MarkZeroPDF on, as Setup, as a zip or as a service that others use over a network, has to
-make the complete source code of that version available under terms the AGPL accepts. Publishing
-MarkZeroPDF's source as open source is how this project does that. Someone who wants to put it into a closed
-product needs a commercial PyMuPDF license from Artifex. The full text is in `licenses\`, and
-`THIRD-PARTY-NOTICES.txt` begins with this point.
+About the AGPL: MarkZeroPDF and PyMuPDF are both under the GNU Affero General Public License. In short, and
+without this being legal advice: whoever passes MarkZeroPDF on, as Setup, as a zip or as a service that others
+use over a network, has to make the complete source code of that version available under the AGPL. The full
+texts are in `licenses\`, and `THIRD-PARTY-NOTICES.txt` begins with this point.
 
 `msvcp140.dll` is copied from the build computer's Windows folder when a bundled package needs it, because it
 is not part of Windows and the package would not load without it. It is one of the files Microsoft lists as

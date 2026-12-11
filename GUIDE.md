@@ -456,4 +456,4 @@ The server periodically refreshes comments from other clients. Local unsaved car
 
 ## License
 
-MarkZeroPDF is released under the [MIT License](LICENSE). The components it works with keep their own licenses, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). The PDF engine, PyMuPDF, is licensed under the AGPL-3.0: read the note there before building a closed-source product on MarkZeroPDF. To report a security problem, see [SECURITY.md](SECURITY.md). To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md).
+MarkZeroPDF is released under the GNU Affero General Public License v3.0 or later (AGPL-3.0-or-later), see [LICENSE](LICENSE). The components it works with keep their own licenses, listed in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md). To report a security problem, see [SECURITY.md](SECURITY.md). To contribute, see [CONTRIBUTING.md](CONTRIBUTING.md).

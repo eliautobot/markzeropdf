@@ -485,12 +485,12 @@ def collect_licenses(stage, version, packages, left_out_packages, addons, librar
     add("=" * len(title))
     add("")
     add(f"This package was put together by {MADE_BY}.")
-    add(f"{APP} itself is released under the MIT License" + (f" (licenses\\{APP}\\{own.name})." if own else "."))
+    add(f"{APP} itself is released under the GNU Affero General Public License v3.0 or later" + (f" (licenses\\{APP}\\{own.name})." if own else "."))
     add("The package also holds the components listed below. Each stays under its own license. The license texts are in")
     add("the folders named here. Nothing in this file changes those licenses.")
     add("")
     for about, folder, terms in copyleft:
-        heading = f"{about['name']} IS NOT UNDER THE MIT LICENSE"
+        heading = f"{about['name']} HAS A COPYLEFT LICENSE OF ITS OWN"
         add(heading)
         add("-" * len(heading))
         add(f"{about['name']} {about['version']}, and the MuPDF library inside it, are licensed under the" if normalize(about["name"]) == "pymupdf"
@@ -606,7 +606,7 @@ def write_build_info(target, title, version):
         f"[assembly: AssemblyTitle({quoted(title)})]",
         f"[assembly: AssemblyProduct({quoted(APP)})]",
         f"[assembly: AssemblyCompany({quoted(PUBLISHER)})]",
-        f"[assembly: AssemblyCopyright({quoted('Open source under the MIT License. ' + PUBLISHER + '.')})]",
+        f"[assembly: AssemblyCopyright({quoted('Open source under the GNU AGPL-3.0-or-later. ' + PUBLISHER + '.')})]",
         f"[assembly: AssemblyVersion({quoted(numeric_version(version))})]",
         f"[assembly: AssemblyFileVersion({quoted(numeric_version(version))})]",
         f"[assembly: AssemblyInformationalVersion({quoted(version)})]",

@@ -1,6 +1,6 @@
 # Third-party notices
 
-MarkZeroPDF's own code is released under the MIT License (see `LICENSE`). It works together with the
+MarkZeroPDF's own code is released under the GNU AGPL-3.0-or-later (see `LICENSE`). It works together with the
 components below, each under its own license. Nothing in this file changes those licenses.
 
 ## Shipped inside this repository
@@ -28,13 +28,12 @@ its license text in the app's `licenses` folder.
 | websockets (optional) | OpenAI speech playback | BSD-3-Clause |
 | anthropic (optional, with its own dependencies) | Claude models | MIT |
 
-### What the PyMuPDF license means for you
+### PyMuPDF
 
-PyMuPDF is licensed under the GNU Affero General Public License version 3, not under MIT. Using MarkZeroPDF,
-changing it and sharing it as open source is in line with that license. If you distribute MarkZeroPDF together
-with PyMuPDF (the Windows app does), you must pass on the AGPL terms for PyMuPDF and make the corresponding source
-available, which this public repository does. If you want to ship a closed-source product built on MarkZeroPDF,
-you need a commercial PyMuPDF license from Artifex or a different PDF engine. This is a summary, not legal advice.
+PyMuPDF is licensed under the GNU Affero General Public License version 3, like MarkZeroPDF itself. The Windows app
+bundles it; its license text and source location travel with the app in its `licenses` folder. A closed-source
+product built on MarkZeroPDF would need a commercial PyMuPDF license from Artifex as well as different terms for
+MarkZeroPDF. This is a summary, not legal advice.
 
 ## Downloaded only when you ask for it
 

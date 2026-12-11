@@ -52,4 +52,4 @@ is ready when the unit suite passes and the browser tests that touch your area p
 
 Open an issue first for anything larger than a fix, so the approach can be agreed before you spend time on it.
 Keep a pull request to one subject, describe how you tested it, and add or update the tests and the GUIDE.md section
-that cover it. By contributing you agree that your work is released under the MIT License of this project.
+that cover it. By contributing you agree that your work is released under this project's license, the GNU AGPL-3.0-or-later.

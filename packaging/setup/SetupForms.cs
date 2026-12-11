@@ -61,8 +61,8 @@ namespace MarkZeroPDF
             desktopBox.Enabled = !options.NoShortcuts;
             desktopBox.Margin = new Padding(0, 0, 0, 12);
             choosing.Controls.Add(desktopBox);
-            Label notice = Ui.NewLabel("MarkZeroPDF is open source under the MIT License. It comes with other open-source components, " +
-                "each under its own license; the PDF engine PyMuPDF is under the GNU Affero General Public License version 3. " +
+            Label notice = Ui.NewLabel("MarkZeroPDF is open source under the GNU Affero General Public License version 3 or later. " +
+                "It comes with other open-source components, each under its own license. " +
                 "After installing, all license texts are in the \"licenses\" folder of the program.", TextWidth, false);
             notice.ForeColor = SystemColors.GrayText;
             choosing.Controls.Add(notice);

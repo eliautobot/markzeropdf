@@ -4,7 +4,7 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## 0.0.1
 
-The first public release, under the MIT License.
+The first public release, under the GNU AGPL-3.0-or-later.
 
 - Plan review: sheets with pinned comments, dispositions, assignees, a comment register, history, and Excel import
   and export.
