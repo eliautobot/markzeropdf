@@ -21,7 +21,6 @@ import java.net.URL;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
-import java.util.Locale;
 import java.util.Map;
 
 /**
@@ -234,15 +233,4 @@ final class Exports {
         activity.tellPage("markzero-android-file", "{\"id\":" + item.id + ",\"outcome\":\"" + outcome + "\",\"name\":" + MainActivity.json(item.name) + "}");
     }
 
-    static String lower(String s) { return s == null ? "" : s.toLowerCase(Locale.ROOT); }
-
-    /** Bytes of a finished file, for tests and small things. */
-    static byte[] read(File f) throws IOException {
-        try (InputStream in = new FileInputStream(f)) {
-            byte[] all = new byte[(int) f.length()];
-            int at = 0;
-            for (int n; at < all.length && (n = in.read(all, at, all.length - at)) > 0; ) at += n;
-            return all;
-        }
-    }
 }
