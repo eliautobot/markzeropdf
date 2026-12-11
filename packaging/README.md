@@ -1,4 +1,9 @@
-# MarkZeroPDF for Windows: the desktop app
+# MarkZeroPDF for Windows and Android
+
+This folder builds the two apps: the Windows app (most of this page) and the Android app (see
+[The Android app](#the-android-app) at the end).
+
+## MarkZeroPDF for Windows: the desktop app
 
 This folder turns MarkZeroPDF into an ordinary Windows program: one Setup file to double-click, a Start
 menu entry, a window of its own, an entry in Windows' list of installed apps, and a place among the
@@ -528,3 +533,129 @@ Not tested at all so far, and worth a person's look on a clean Windows computer 
 
 The C# code is written for the compiler that is part of Windows, which understands C# 5. Newer language
 features will not compile.
+
+## The Android app
+
+The Android app is the same program (`qc.py` and `web/`), run by Python 3.13 inside the app
+([Chaquopy](https://chaquo.com/chaquopy/)) and shown in a WebView. It is built from this repository; nothing is copied
+by hand. `android/` is the Gradle project, `packaging/android/` holds what the build needs besides it, and
+`packaging/build_android.py` makes the release file.
+
+### What the build makes
+
+| Result | What it is |
+|---|---|
+| `MarkZeroPDF-<version>-android.apk` | The app for phones and tablets (arm64-v8a, Android 7 or newer), signed with the release key. The release asset. |
+| `SHA256SUMS` | Gets the APK's line; the lines of the other files already there (the Windows build's) are kept. |
+| `MarkZeroPDF-<version>-android-x86_64.apk` | With `--abi x86_64`: the same app for emulators. Not a release file. |
+
+The APK is about 60 MB: Python with its standard library, PyMuPDF and MuPDF (the largest part), the packages of
+`requirements.txt`, and the program with PDF.js.
+
+### How to build
+
+On Linux (or macOS), with:
+
+- the Android SDK in `ANDROID_HOME`, with platform 35, build-tools 35 or newer and the NDK named in
+  `packaging/android/pins.sh` (`sdkmanager "ndk;27.3.13750724"`);
+- a JDK 17 or newer in `JAVA_HOME` (Gradle comes with the project's wrapper);
+- a Python 3.13 (`python3.13` on PATH, or `MARKZERO_BUILD_PYTHON`), and `uv` and `curl` for the wheel builds;
+- the release keystore (see Signing).
+
+```
+python3 packaging/build_android.py --out ~/markzeropdf-release
+```
+
+The build:
+
+1. checks the tools;
+2. builds the wheels that neither PyPI nor Chaquopy has, unless they are cached: PyMuPDF (with MuPDF, from source,
+   with the NDK), and jiter and pydantic-core (the Rust parts of the `anthropic` package, with cibuildwheel). Versions
+   and SHA-256 of every source are in `packaging/android/pins.sh`; downloads are checked against them. Everything
+   goes to `MARKZERO_ANDROID_CACHE` (default `~/.cache/markzeropdf-android`), never into the repository. The first time
+   this takes about 10 minutes;
+3. runs Gradle. Gradle packs the program at build time with `packaging/android/make_bundle.py`: the files that
+   `distribution.PROGRAM` names (no tests) and `web/`, with PDF.js's legacy build of the same version in
+   `web/vendor/` (Android System WebView before Chromium 126 cannot run the modern build), and every module compiled
+   for Python 3.13. The Python packages are `requirements.txt`, held to the versions in
+   `packaging/android/constraints.txt`. The version name is qc.py's `VERSION`; the version code is
+   major × 1,000,000 + minor × 1,000 + patch;
+4. copies the APK to `--out` and checks it: `apksigner verify` with the release certificate, `zipalign -c -P 16`, every
+   native library (also those Python unpacks on the device) aligned for 16 KB pages, only the one ABI inside, and the
+   program's version;
+5. writes the APK's line into `SHA256SUMS`.
+
+`--abi x86_64` builds for emulators, `--debug` a debug build (WebView debugging on, debug key) for the smoke test,
+`--version X.Y.Z` a build that calls itself another version, and `--test-update-api http://127.0.0.1:<port>` a build
+that asks a stand-in for GitHub (see Testing). None of these is a release file. `packaging/android/make_icons.py` makes
+the launcher icons from `packaging/logo.png`.
+
+Run the Android build after the Windows build when both go into one folder: `build_windows.py` writes `SHA256SUMS`
+anew, and `build_android.py` adds its line to what is there.
+
+### Signing
+
+The release key signs every APK that is published, and Android installs an update only over an app signed with the
+same key. **Keep the keystore and its password safe and backed up; a lost key means that installed apps cannot be
+updated any more and people have to uninstall and reinstall.**
+
+- The keystore is **outside the repository**: `~/.config/markzeropdf/android/markzeropdf-release.p12` (PKCS12), with
+  its password in `keystore.password` beside it (folder mode 700, files 600). `MARKZERO_KEYSTORE` and
+  `MARKZERO_KEYSTORE_PASSWORD_FILE` name others. Alias `markzeropdf`, RSA 4096, `CN=MarkZeroPDF`, valid until 2059.
+- **Certificate SHA-256** (public; people can check an APK against it with
+  `apksigner verify --print-certs MarkZeroPDF-<version>-android.apk`):
+
+  ```
+  4C:6F:21:C5:F2:7A:5A:F8:67:02:BC:DF:9B:16:54:6A:C1:58:20:6B:1E:E3:7A:C9:3F:EF:AB:4F:10:DE:DF:72
+  ```
+
+- The build stops when an APK is signed with any other certificate. A fork with its own key sets
+  `MARKZERO_RELEASE_CERT` to its certificate's SHA-256 (or leaves the check out by using its own `MARKZERO_KEYSTORE`).
+- To make a new keystore (only for a fork; the project has one):
+  `keytool -genkeypair -keystore markzeropdf-release.p12 -storetype PKCS12 -alias markzeropdf -keyalg RSA -keysize 4096
+  -validity 12000 -dname "CN=MarkZeroPDF" -storepass:file keystore.password -keypass:file keystore.password`.
+
+### How the app works
+
+- **The service** runs in the app's process on `127.0.0.1`, on a port chosen at random the first time and kept (the
+  page's own storage belongs to the address). Every request must carry an **access token** that is new each time the
+  app starts (`MARKZERO_ACCESS_TOKEN`, see `qc.py`); only the app's WebView has it, as an HttpOnly cookie, so other apps
+  on the phone get `401`. The Host and Origin checks of the service apply as everywhere.
+- **The records** are in the app's private storage (`files/workspace`), excluded from cloud backup and device transfer.
+- **Android ends the app** in the background when it needs memory; the next start starts the service again and loads
+  the page. When the WebView's renderer is ended, the app makes a new one.
+- **Files** come in through Android's picker (the page's file input), Open with and Share (`application/pdf`): the
+  bytes are copied into the app, as `qc.py open` does on a computer. Files go out through the app: downloads and files
+  the page makes are offered to Android's Save screen (`ACTION_CREATE_DOCUMENT`), the share sheet, or another app. No
+  storage permission.
+- **Printing** uses `printing.host_printer`: the sheets are laid out as on a computer, then handed as one PDF to
+  Android's print dialog (`PrintManager`).
+- **Links** to other websites open in the browser. ChatGPT's sign-in opens in the browser (a Custom Tab where one
+  exists); OpenAI sends the browser back to the service, which accepts only the answer to the sign-in it started and
+  links back to the app (`markzeropdf://signed-in`). Without any browser, the sign-in runs in the app.
+- **The microphone**: `RECORD_AUDIO`, asked when the page first asks for it. Speech goes through OpenAI, ElevenLabs or a
+  compatible service; the Windows speech engine is not offered.
+- **Updates**: `updates.py` kind `android` (the app sets `MARKZERO_PLATFORM=android`). The APK is downloaded, its size
+  and SHA-256 checked, and handed to Android's installer (`ACTION_VIEW` through the app's own file provider), which asks
+  the person to confirm; the first time, the app explains "Allow from this source" and opens that setting. Android's
+  "App installed" screen has **Open**. The new version removes the download when it starts.
+- **The WebView**: debugging only in debug builds; no file or content access; no mixed content; its cache is cleared
+  when the app changes; Back closes the page's dialog or drawer first.
+
+### Testing
+
+- `python -m unittest discover` and the browser tests in `tests/` (with `tests/touch.cjs` for touch screens and phones).
+- `packaging/android/smoke_test.py` on an emulator or a phone with a debug build: start, the access token, the file
+  picker, thumbnails, a markup drawn, changed and deleted with a finger, a pinned comment, moving a page, extracting
+  pages, Save PDF, the Excel register, Android's print dialog, an AI connection, the microphone prompt, ChatGPT's
+  sign-in page, Android ending the app, and Open with from the Files app. Screenshots and `report.json` go to `--out`.
+- Update now, end to end: build A and B with `--test-update-api http://127.0.0.1:18765` (A `--version 0.0.2`, B
+  `--version 0.0.3`), install A, start `packaging/android/fake_release.py --port 18765 --version 0.0.3 --apk <B>`,
+  `adb reverse tcp:18765 tcp:18765`, then `packaging/android/update_test.py --from 0.0.2 --to 0.0.3`.
+
+### Licenses
+
+Inside the APK, besides MarkZeroPDF (AGPL-3.0-or-later): Python (PSF), PyMuPDF and MuPDF (AGPL-3.0), Chaquopy's
+runtime (MIT), OpenSSL, SQLite and libffi (permissive), PDF.js (Apache 2.0), and the packages of `requirements.txt`
+with their licenses (as for the Windows app). The app is AGPL: whoever passes the APK on offers its source, which is
+this repository at the release's tag, with `packaging/android/` and `android/`.

@@ -35,6 +35,20 @@ bundles it; its license text and source location travel with the app in its `lic
 product built on MarkZeroPDF would need a commercial PyMuPDF license from Artifex as well as different terms for
 MarkZeroPDF. This is a summary, not legal advice.
 
+## Inside the Android app
+
+The Android app (`MarkZeroPDF-<version>-android.apk`, built from `android/` and `packaging/android/`) carries, besides
+MarkZeroPDF and the packages above:
+
+| Component | Used for | License |
+|---|---|---|
+| CPython 3.13 with its standard library, and the OpenSSL, SQLite, libffi, bzip2, xz and zlib it is built with | running MarkZeroPDF's program | PSF-2.0; the libraries under their own permissive licenses |
+| Chaquopy runtime (com.chaquo.python) | running Python inside the app | MIT |
+| MuPDF (inside PyMuPDF), built from source by `packaging/android/build_pymupdf.sh` | the PDF engine | **AGPL-3.0**, or a commercial license from Artifex |
+| jiter and pydantic-core (with pydantic), built from source | the anthropic package | MIT |
+| PDF.js legacy build (Mozilla), the same version as `web/vendor/` | showing PDFs on older Android WebViews | Apache-2.0 |
+| libc++ of the Android NDK | PyMuPDF's C++ part | Apache-2.0 with LLVM exceptions |
+
 ## Downloaded only when you ask for it
 
 The optional on-device speech recognizer is downloaded when you choose **Install speech recognition on this

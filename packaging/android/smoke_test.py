@@ -116,7 +116,16 @@ class Device:
             time.sleep(1)
         raise RuntimeError("no WebView to inspect (a debug build is needed)")
 
-    def js(self, expression, timeout=60):
+    def js(self, expression, timeout=60, again=True):
+        try:
+            return self._js(expression, timeout)
+        except Exception as e:
+            if not again or "ConnectionClosed" not in type(e).__name__:
+                raise
+            self.connect(30)                  # the page was reloaded under DevTools: once more on the new one
+            return self._js(expression, timeout)
+
+    def _js(self, expression, timeout=60):
         self.cid += 1
         self.cdp.send(json.dumps({"id": self.cid, "method": "Runtime.evaluate",
                                   "params": {"expression": expression, "awaitPromise": True, "returnByValue": True}}))
@@ -240,7 +249,7 @@ class Smoke:
             time.sleep(1)
         if not ready:
             raise RuntimeError("the service did not start: " + d.sh("logcat -d -s MarkZeroPDF:* python.stderr:*", check=False)[-1500:])
-        url = d.connect(90)
+        url = d.connect(240)                              # a first start unpacks Python; a freshly booted device is slow
         self.port = int(re.search(r":(\d+)", url).group(1))
         d.until("document.querySelector('[data-open-pdf]')", 60, what="the start screen")
         size = d.sh(f"ls -l /data/app/*/{PACKAGE}*/base.apk 2>/dev/null || pm path {PACKAGE}", check=False).strip()
@@ -523,6 +532,9 @@ class Smoke:
     def signin(self):
         """Continue with ChatGPT reaches OpenAI's sign-in page (browser, or inside the app without one) and comes back."""
         d = self.d
+        d.api("inference_status", {})
+        d.api("inference_select", {"id": "chatgpt"})          # an earlier step may have chosen another connection
+        d.js("document.querySelectorAll('dialog[open]').forEach(x=>x.close())")
         d.js("document.getElementById('account').click()")
         time.sleep(1.5)
         d.js("(()=>{const b=[...document.querySelectorAll('#mb button,#mb [role=tab]')].find(b=>/ChatGPT/.test(b.textContent));b&&b.click()})()")
