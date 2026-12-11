@@ -1,6 +1,6 @@
-# MarkZeroPDF
+<p align="center"><img src="web/logo.png" alt="The MarkZeroPDF logo" width="96"></p>
 
-![The MarkZeroPDF logo](web/logo.png)
+# MarkZeroPDF
 
 **Review plan sets, mark them up, measure them and track every comment, with an AI assistant that can do anything
 you can do on screen.** It runs on your own computer, and your documents stay there. Free and open source.

@@ -191,7 +191,7 @@ class UsedCase(Workspace):
         self.assertEqual(re.findall(r'<link rel="icon"[^>]*>', page), ['<link rel="icon" href="/favicon.ico">'])
         self.assertIn('<span class="logo" aria-hidden="true"></span>', page)
         self.assertEqual(re.findall(r"\.logo\s*\{[^}]*\}", (WEB / "shell.css").read_text(encoding="utf-8"))[0].count('url("/logo-small.svg")'), 1)
-        self.assertIn("\n![The MarkZeroPDF logo](web/logo.png)\n", (HOME / "README.md").read_text(encoding="utf-8"))
+        self.assertIn('<img src="web/logo.png" alt="The MarkZeroPDF logo"', (HOME / "README.md").read_text(encoding="utf-8"))
         shared = {name for _, name in distribution._members()}
         self.assertTrue({"MarkZeroPDF/web/favicon.ico", "MarkZeroPDF/web/logo-small.svg", "MarkZeroPDF/web/logo.png"} <= shared)
         self.assertFalse([name for name in shared if "packaging" in name], "the logo's master and the script that makes the icons stay with the source")
