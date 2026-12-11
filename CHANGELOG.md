@@ -2,6 +2,19 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
+## Unreleased
+
+- **Android app.** MarkZeroPDF for phones and tablets (Android 7 or newer), as `MarkZeroPDF-<version>-android.apk` in
+  the release: the same program and PDF engine, running inside the app, with the records on the device. Open PDFs with
+  Android's file picker, or Open with / Share from other apps; save, export and share through Android's Save screen and
+  share sheet; print through Android's print dialog; the microphone for the assistant; ChatGPT sign-in in the browser.
+  **Update now** downloads the new APK, checks it and hands it to Android to confirm.
+- **Touch.** On touch screens one finger moves the sheet, two fingers pinch it, a finger draws with the markup tools,
+  a long press opens the menus, **Select area** stands in for a right-drag, and shapes made of taps have **Finish**. On a
+  phone the sheet takes the screen and the tools open from the bottom and the side. A mouse works as before.
+- The service can require an access token on every request (`MARKZERO_ACCESS_TOKEN` or
+  `qc.py serve --access-token-file`). Off unless set; the Android app sets it.
+
 ## 0.0.2
 
 - **Updates from inside the app.** MarkZeroPDF checks for a new version (at most twice a day, and only when the

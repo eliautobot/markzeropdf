@@ -64,7 +64,7 @@ class _Installer:
             raise store.Problem(str(problem), 409)
 
 
-def start(app_dir, data_dir, cache_dir, port, token, user, paper, host, signin_return):
+def start(app_dir, data_dir, cache_dir, port, token, user, paper, host, signin_return, test_update_api=""):
     """Start MarkZeroPDF's service on 127.0.0.1 and return its port. Port 0, or a taken port, gets a free one."""
     with _lock:
         if _state["server"] is not None:
@@ -79,6 +79,8 @@ def start(app_dir, data_dir, cache_dir, port, token, user, paper, host, signin_r
             "USER": user, "LOGNAME": user,             # the name the activity log uses until the person sets one
             "TMPDIR": cache_dir,
         })
+        if test_update_api:                            # a test build: releases come from a stand-in for GitHub
+            os.environ["MARKZERO_UPDATE_API"] = test_update_api
         bundle = _system_certificates(cache_dir)
         if bundle:
             os.environ["SSL_CERT_FILE"] = bundle

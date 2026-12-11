@@ -486,6 +486,11 @@ def agent_access(port):
 
     The paths differ between a source folder and the installed Windows app, so the program states them itself."""
     url=f"http://127.0.0.1:{port}"
+    if store.android():
+        # A phone runs no outside agents, and the service there admits only the app's own window (its access token).
+        return {"url":url,"operations":len(OPS),"available":False,
+                "note":"Outside agents (Claude Code, Codex, MCP clients) work with MarkZeroPDF on a computer. In the Android app, "
+                       "the service admits only the app itself; use the built-in assistant here."}
     python=Path(sys.executable)
     # The windowed interpreter has no input or output streams, and an MCP client talks over exactly those.
     if python.name.lower()=="pythonw.exe" and python.with_name("python.exe").is_file():python=python.with_name("python.exe")

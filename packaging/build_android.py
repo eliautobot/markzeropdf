@@ -110,12 +110,14 @@ def wheels(abi, env):
     subprocess.run(["bash", str(ROOT / "packaging" / "android" / "build_wheels.sh"), abi], env=env, check=True)
 
 
-def gradle(abi, version, debug, signing, env, t):
+def gradle(abi, version, debug, signing, env, t, test_api=""):
     variant = FLAVOR[abi][0].upper() + FLAVOR[abi][1:] + ("Debug" if debug else "Release")
     command = ["./gradlew", "--no-daemon", "--console=plain", f":app:assemble{variant}", f"-PmarkzeroBuildPython={t['python']}",
                f"-PmarkzeroAndroidCache={CACHE}"]
     if version != version_of_qc():
         command.append(f"-PmarkzeroVersion={version}")
+    if test_api:
+        command.append(f"-PmarkzeroUpdateApi={test_api}")
     if signing and not debug:
         command += [f"-PmarkzeroKeystore={signing[0]}", f"-PmarkzeroKeystorePasswordFile={signing[1]}"]
     say(f"3. Gradle: {variant}, version {version}")
@@ -209,6 +211,7 @@ def main():
     ap.add_argument("--abi", default="arm64-v8a", choices=sorted(FLAVOR), help="arm64-v8a: the release; x86_64: emulators")
     ap.add_argument("--version", help="build as this version instead of qc.py's (tests of updates)")
     ap.add_argument("--debug", action="store_true", help="a debug build (WebView debugging on), for testing only")
+    ap.add_argument("--test-update-api", default="", help="tests of Update now only: ask http://127.0.0.1:<port> for releases instead of GitHub")
     a = ap.parse_args()
     out = a.out.resolve()
     if out == ROOT or ROOT in out.parents:
@@ -222,16 +225,19 @@ def main():
     signing = None if a.debug else keystore()
     env = dict(os.environ, ANDROID_HOME=str(t["sdk"]), ANDROID_SDK_ROOT=str(t["sdk"]), MARKZERO_ANDROID_CACHE=str(CACHE))
     wheels(a.abi, env)
-    built = gradle(a.abi, version, a.debug, signing, env, t)
+    if a.test_update_api and a.abi == "arm64-v8a" and not a.version:
+        stop("--test-update-api makes a test build: give it a --version too, so it is never mistaken for the release.")
+    built = gradle(a.abi, version, a.debug, signing, env, t, a.test_update_api)
     out.mkdir(parents=True, exist_ok=True)
-    name = f"MarkZeroPDF-{version}-android" + ("" if a.abi == "arm64-v8a" else "-" + a.abi) + ("-debug" if a.debug else "") + ".apk"
+    name = f"MarkZeroPDF-{version}-android" + ("" if a.abi == "arm64-v8a" else "-" + a.abi) + ("-debug" if a.debug else "") + \
+        ("-updatetest" if a.test_update_api else "") + ".apk"
     apk = out / name
     shutil.copyfile(built, apk)
     say(f"4. {apk} ({apk.stat().st_size / 1e6:.1f} MB)")
     # Another key (a fork's own) is checked against MARKZERO_RELEASE_CERT when that is set.
     expected = os.environ.get("MARKZERO_RELEASE_CERT", "" if os.environ.get("MARKZERO_KEYSTORE") else RELEASE_CERT).lower().replace(":", "")
     check(apk, a.abi, version, a.debug, t, None if a.debug else expected or None)
-    if not a.debug and a.abi == "arm64-v8a":
+    if not a.debug and a.abi == "arm64-v8a" and not a.test_update_api:
         write_sums(out, apk)
     say(f"\nDone: {apk}\n  SHA-256 {sha256_of(apk)}")
 

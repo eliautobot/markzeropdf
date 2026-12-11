@@ -31,6 +31,9 @@ def parts = versionText.tokenize('.').collect { it as int }
 if (parts.size() != 3) throw new GradleException("markzeroVersion must be x.y.z, not ${versionText}")
 def code = parts[0] * 1000000 + parts[1] * 1000 + parts[2]
 
+// Test builds only: ask this address instead of GitHub for releases (an http address on this device, through adb reverse).
+def updateApi = setting('markzeroUpdateApi', 'MARKZERO_TEST_UPDATE_API', '')
+if (updateApi && !(updateApi ==~ /http:\/\/127\.0\.0\.1:\d+/)) throw new GradleException('markzeroUpdateApi must be http://127.0.0.1:<port>')
 def keystore = setting('markzeroKeystore', 'MARKZERO_KEYSTORE', null)
 def keystorePasswordFile = setting('markzeroKeystorePasswordFile', 'MARKZERO_KEYSTORE_PASSWORD_FILE', null)
 
@@ -47,6 +50,7 @@ android {
         versionCode code
         versionName versionText
         setProperty('archivesBaseName', "MarkZeroPDF-${versionText}")
+        buildConfigField 'String', 'TEST_UPDATE_API', "\"${updateApi}\""
     }
     flavorDimensions += 'abi'
     productFlavors {

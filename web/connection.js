@@ -73,6 +73,7 @@ export async function accountDialog(options) {
   }
   async function agentsTab(seq){
     const info=await api('agent_access');if(!visible()||seq!==turn)return;
+    if(info.available===false){region.innerHTML=tabs()+'<div class="agent-access"><p></p></div>';region.querySelector('.agent-access p').textContent=info.note;wireTabs();return}
     region.innerHTML=tabs()+'<div class="agent-access"><p>MarkZeroPDF is running at <b data-agent-url></b> and offers <span data-agent-count></span> operations: everything you can do on screen, an agent can do too. It works while MarkZeroPDF is open, from this computer only.</p>'+
       '<h3>MCP agents</h3><p class="field-note">Paste this into the MCP settings of your agent, then restart the agent.</p><pre data-agent="mcp" tabindex="0"></pre><div class="connection-footer"><button type="button" data-copy="mcp">Copy MCP settings</button></div>'+
       '<h3>Command line</h3><p class="field-note">For agents that run commands. The second line lists every operation with its inputs.</p><pre data-agent="cli" tabindex="0"></pre><div class="connection-footer"><button type="button" data-copy="cli">Copy commands</button></div>'+

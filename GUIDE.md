@@ -10,6 +10,9 @@ installs for your Windows user only, needs no administrator rights and no Python
 menu. The portable zip beside it needs no installation: extract it anywhere and run `MarkZeroPDF.exe`. See
 [The Windows app](#the-windows-app) for where it keeps your records and how to update it.
 
+**The Android app** (phones and tablets, Android 7 or newer). Download `MarkZeroPDF-<version>-android.apk` from the
+Releases page on the phone and open it. See [The Android app](#the-android-app).
+
 **From source.** On Windows, follow [Start on Windows](#start-on-windows) below. The service is plain Python and is
 expected to run on macOS and Linux with `python -m pip install -r requirements.txt` and
 `python qc.py serve --open`, but only Windows is tested, and the on-device speech recognizer is Windows-only.
@@ -331,6 +334,10 @@ most twice a day; the request carries nothing about your computer or your record
     **Start MarkZeroPDF**, the black window starts the new version itself. When the new version needs a Python package
     that is not installed yet, MarkZeroPDF says so instead: start it again with Start MarkZeroPDF, which offers to
     install it.
+  - The **Android app** downloads `MarkZeroPDF-<version>-android.apk` and hands it to Android, which asks you to
+    confirm the update. The first time, Android also asks whether MarkZeroPDF may install apps: turn on **Allow from
+    this source** and go back. When it is installed, tap **Open**. If you cancel, **Update now** goes straight back to
+    Android's question; the download is kept until the new version runs.
   - The **portable zip** and a **Git checkout** get the notice with a link to the release: download the new zip, or
     `git pull`.
 - **Workspace, Updates** shows the version you have, has **Check now**, and the switch **Tell me when a new version is
@@ -379,6 +386,42 @@ python packaging\build_windows.py --out C:\MarkZeroPDF-build --verify
 ```
 
 [packaging/README.md](packaging/README.md) has the details: what is inside the app, where everything is kept, the command-line switches, how to sign the programs, and what the build checks.
+
+## The Android app
+
+The same MarkZeroPDF on a phone or a tablet: the program and its PDF engine run inside the app, and your records stay
+on the device.
+
+- **Install.** On the phone, download `MarkZeroPDF-<version>-android.apk` from the Releases page and open it. Android
+  asks once whether your browser (or file manager) may install apps: allow it for that app, then install. The APK is
+  signed with MarkZeroPDF's own key; its certificate's SHA-256 is in [packaging/README.md](packaging/README.md), and
+  the file's SHA-256 is in `SHA256SUMS` of the release.
+- **Open a PDF.** **Open PDF** shows Android's file picker. From Files, mail or another app, choose **Open with** or
+  **Share**, then **MarkZeroPDF**. The PDF is copied into the app, as on a computer, and opens on its own.
+- **Save and export.** **Save** (and Save as), the Excel register, extracted pages and other downloads ask where they
+  go: **Save to this device** opens Android's Save screen, **Share** the share sheet, and PDFs and workbooks can open in
+  another app. The app needs no storage permission.
+- **Print.** The Print dialog works as on a computer, with its preview. **Print** then opens Android's print dialog,
+  where you choose the printer (or Save as PDF).
+- **Touch.** One finger moves the sheet, two fingers pinch it bigger or smaller. With a markup tool, a finger draws;
+  two fingers still move and zoom. Tap a markup to select it, then drag it or its handles. A long press does what a
+  right-click does (the markup menu, the page menu). **Select area**, beside the markup tools, makes the next drag a
+  selection box. Shapes made of taps (polylines, areas, counts) end with **Finish**. On a phone, **Tools** opens the
+  markup and sheet tools from the bottom, **Comments** opens the project, filters, comments and pages from the left,
+  and ☰ holds the header's buttons. In the page thumbnails, a long press offers **Move page earlier** and **later**.
+- **Permissions.** The microphone, the first time you talk to the assistant. Installing updates, the first time you
+  update. Nothing else.
+- **AI and voice.** ChatGPT, Claude and OpenAI-compatible connections work as on a computer. **Continue with ChatGPT**
+  opens OpenAI's sign-in in your browser (where your saved passwords and Google sign-in work); when it is done, tap
+  **Return to MarkZeroPDF**. Speech goes through OpenAI, ElevenLabs or a compatible service: recognising speech on the
+  device itself (the Windows speech download) is not available in the Android app.
+- **Updates.** See [Updates](#updates). Nothing installs without you confirming it in Android's own dialog.
+- **Your records** are in the app's private storage. They are not backed up to the cloud and are removed when the app
+  is uninstalled: to keep a review, save its PDF and export its register first.
+- **What differs from a computer.** Outside agents (MCP, the command line, REST) are for a computer: on the phone the
+  service admits only the app itself, through a secret that changes every time the app starts. When Android ends the
+  app in the background, opening it again starts MarkZeroPDF again where you were. Long AI hand-offs run while the app
+  is open.
 
 ## Agent quick start
 

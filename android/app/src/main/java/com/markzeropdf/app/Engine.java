@@ -79,7 +79,8 @@ final class Engine {
         try {
             port = module.callAttr("start", program.getAbsolutePath(), new File(app.getFilesDir(), "workspace").getAbsolutePath(),
                     new File(app.getCacheDir(), "python").getAbsolutePath(), wanted, token, userName(app), defaultPaper(),
-                    host, "intent://signed-in#Intent;scheme=markzeropdf;package=" + app.getPackageName() + ";end").toInt();
+                    host, "intent://signed-in#Intent;scheme=markzeropdf;package=" + app.getPackageName() + ";end",
+                    BuildConfig.TEST_UPDATE_API).toInt();
         } catch (Exception e) {
             error = e.getMessage();
             throw e;

@@ -34,7 +34,7 @@ class Device:
         self.cdp = None
         self.shots = 0
 
-    def adb(self, *args, check=True, text=True, timeout=120):
+    def adb(self, *args, check=True, text=True, timeout=90):
         cmd = ["adb", "-P", str(self.port), "-s", self.serial, *args]
         done = subprocess.run(cmd, capture_output=True, text=text, timeout=timeout)
         if check and done.returncode:
@@ -54,7 +54,7 @@ class Device:
     # ---- Android's screens ---------------------------------------------------------------------------------------
     def ui(self):
         for _ in range(3):
-            out = self.sh("uiautomator dump /sdcard/mz-ui.xml >/dev/null 2>&1; cat /sdcard/mz-ui.xml", check=False)
+            out = self.sh("rm -f /data/local/tmp/mz-ui.xml; timeout 15 uiautomator dump /data/local/tmp/mz-ui.xml >/dev/null 2>&1; cat /data/local/tmp/mz-ui.xml", check=False)
             if "<hierarchy" in out:
                 return ET.fromstring(out[out.index("<hierarchy"):])
             time.sleep(1)
@@ -86,7 +86,7 @@ class Device:
         return x, y
 
     def focused(self):
-        out = self.sh("dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'", check=False)
+        out = self.sh("timeout 10 dumpsys window | grep -E 'mCurrentFocus|mFocusedApp'", check=False)
         return out.strip()
 
     # ---- the page in the app ---------------------------------------------------------------------------------------
@@ -203,11 +203,26 @@ class Smoke:
                     pass
                 self.record(name, False, f"{type(e).__name__}: {e}\n{traceback.format_exc()[-1500:]}",
                             [p.name for p in sorted(self.d.out.glob("*.png"))][shots_before:])
-                self.d.sh("input keyevent KEYCODE_BACK", check=False)
+                self.recover()
         self.report["passed"] = sum(1 for s in self.report["steps"].values() if s["ok"])
         self.report["failed"] = [n for n, s in self.report["steps"].items() if not s["ok"]]
         (self.d.out / "report.json").write_text(json.dumps(self.report, indent=2), encoding="utf-8")
         return not self.report["failed"]
+
+    def recover(self):
+        """After a failed step: the app in front again, with no dialog of its own or of Android's open."""
+        d = self.d
+        if PACKAGE not in d.focused().split("mCurrentFocus")[-1].split("\n")[0]:
+            d.sh("input keyevent KEYCODE_BACK", check=False)
+            time.sleep(1)
+        if PACKAGE not in d.focused().split("mCurrentFocus")[-1].split("\n")[0]:
+            d.sh(f"am start -n {ACTIVITY}", check=False)
+            time.sleep(2)
+        try:
+            d.connect(20)
+            d.js("document.querySelectorAll('dialog[open]').forEach(x=>x.close());document.dispatchEvent(new CustomEvent('markzero-drawer-closed'))")
+        except Exception:
+            pass
 
     # ---- the steps ------------------------------------------------------------------------------------------------
     def launch(self):
@@ -316,7 +331,8 @@ class Smoke:
         if phone:
             d.tap_page(".phone-bar [data-drawer=tools-open]")
             time.sleep(1)
-        d.js("(()=>{const b=[...document.querySelectorAll('.markup-props [data-set=color]')].find(b=>!/ff0000|red/i.test(b.dataset.value||''))||document.querySelector('.markup-props [data-set=color]');b.click();return b.dataset.value})()")
+        x, y = d.to_screen(f".markup-props button[data-set=color]:not([data-value='{made.get('color')}'])")
+        d.sh(f"input tap {x} {y}")                      # a finger on another colour
         time.sleep(1.5)
         changed = next(m for m in listed() if m["id"] == made["id"])
         d.shot("edited")
@@ -367,17 +383,23 @@ class Smoke:
         d.js("[...document.querySelectorAll('.markup-menu button, [role=menu] button, [role=menuitem]')].find(b=>/earlier/i.test(b.textContent)).click()")
         time.sleep(2.5)
         order1 = [p.get("label") or i for i, p in enumerate(d.api("sources_list", {"review": self.review})[0]["pages"], 1)]
-        events = [e["action"] for e in d.api("events_list", {"review": self.review, "latest": True, "limit": 5})]
+        events = d.api("events_list", {"review": self.review, "latest": True, "limit": 5})
+        moved = [e for e in events if e["action"] == "source.pages" and (e.get("changes") or {}).get("moved")]
         d.shot("pages-reordered")
         if phone:
             d.js("document.dispatchEvent(new CustomEvent('markzero-drawer-closed'))")
-        if "pages.order" not in events and "pages_order" not in str(events):
-            raise RuntimeError(f"no reorder in the history: {events}")
-        return {"events": events[:3]}
+        if not moved:
+            raise RuntimeError(f"no reorder in the history: {[e['action'] for e in events]}")
+        return {"event": moved[0]["action"], "moved": moved[0]["changes"].get("moved")}
 
-    def _save_dialog(self, expect_name):
-        """The app's Save/Share choice, then Android's Save screen; returns the file that arrived in Downloads."""
+    def downloads(self):
+        out = self.d.sh("cd /sdcard/Download && for f in *; do echo \"$(stat -c %s \"$f\") $f\"; done", check=False)
+        return {line.split(" ", 1)[1]: int(line.split(" ", 1)[0]) for line in out.splitlines() if " " in line and line.split(" ", 1)[0].isdigit()}
+
+    def _save_dialog(self, expect_name, before=None):
+        """The app's Save/Share choice, then Android's Save screen; returns the new file in Downloads and its size."""
         d = self.d
+        before = self.downloads() if before is None else before
         d.tap_text("Save to this device", timeout=30)
         time.sleep(2)
         d.shot("save-screen")
@@ -389,34 +411,37 @@ class Smoke:
                 d.tap_text("^Downloads$", attrs=("text",))
                 time.sleep(1)
         d.tap_text("^SAVE$|^Save$", attrs=("text",), timeout=15)
-        time.sleep(3)
-        listing = d.sh("ls -l /sdcard/Download/", check=False)
-        stem = re.escape(Path(expect_name).stem)
-        found = [line for line in listing.splitlines() if re.search(stem, line)]
-        if not found:
-            raise RuntimeError("nothing arrived in Downloads: " + listing[-600:])
-        return found[-1].split()[-1], int(found[-1].split()[4])
+        for _ in range(20):
+            time.sleep(1)
+            after = self.downloads()
+            new = {n: size for n, size in after.items() if n not in before and size > 0}
+            if new:
+                name = sorted(new)[-1]
+                return name, new[name]
+        raise RuntimeError("nothing new arrived in Downloads: " + json.dumps(self.downloads())[:600])
 
     def extract(self):
         d = self.d
         d.js("location.reload()")
         d.until("document.querySelector('#paper canvas, #paper img')", 40)
-        before = d.sh("ls /sdcard/Download/", check=False)
+        before = self.downloads()
         d.js(f"(()=>{{const a=document.createElement('a');a.href='/pages-pdf/{self.review}/{self.doc}?pages=2-3';a.download='';document.body.append(a);a.click();a.remove()}})()")
-        name, size = self._save_dialog("pages")
+        name, size = self._save_dialog("pages", before)
         d.shot("extracted")
         return {"file": name, "bytes": size}
 
     def save(self):
         """Save PDF: the PDF with its markups, out through Android's Save screen."""
         d = self.d
+        before = self.downloads()
         d.tap_page("[data-general=save]")
         time.sleep(2)
         d.shot("save-choice")
-        name, size = self._save_dialog(Path(self.a.pdf).name)
+        name, size = self._save_dialog(Path(self.a.pdf).name, before)
+        annots = d.js(f"fetch('/markup-pdf/{self.review}/{self.doc}').then(r=>r.arrayBuffer()).then(b=>b.byteLength)")
         flash = d.js("document.getElementById('toast')?.textContent||''")
         d.shot("saved")
-        return {"file": name, "bytes": size, "message": flash}
+        return {"file": name, "bytes": size, "same_as_service_pdf": size == annots, "original_bytes": Path(self.a.pdf).stat().st_size, "message": flash}
 
     def excel(self):
         """The comment register as an Excel file, out through Android's Save screen."""
@@ -424,8 +449,9 @@ class Smoke:
         d.js("[...document.querySelectorAll('#tabs button')].find(b=>/Register/.test(b.textContent)).click()")
         d.until("document.getElementById('view-export')", 20, "the register")
         d.shot("register")
+        before = self.downloads()
         d.js("document.getElementById('view-export').click()")
-        name, size = self._save_dialog("-view")
+        name, size = self._save_dialog("-view", before)
         d.js("[...document.querySelectorAll('#tabs button')].find(b=>/Sheet/.test(b.textContent)).click()")
         return {"file": name, "bytes": size}
 
@@ -451,9 +477,10 @@ class Smoke:
     def ai(self):
         """An AI connection reaches the provider: an OpenAI-compatible server (api.openai.com) with a made-up key."""
         d = self.d
-        status = d.api("inference_save", {"label": "Smoke test", "kind": "compatible", "url": "https://api.openai.com/v1", "secret": "sk-smoke-test-invalid", "model": "gpt-4o-mini"})
-        conn = next((c for c in status.get("connections", status.get("providers", [])) if c.get("label") == "Smoke test"), None)
-        provider = conn["id"] if conn else None
+        d.api("inference_status", {})                    # this WebView's own set of connections
+        status = d.api("inference_save", {"label": "Smoke test", "url": "https://api.openai.com/v1", "api_key": "sk-smoke-test-invalid", "model": "gpt-4o-mini"})
+        conn = next((c for c in status.get("connections", []) if c.get("label") == "Smoke test"), None)
+        provider = self.provider = conn["id"] if conn else None
         try:
             tested = d.api("inference_test", {"provider": provider, "model": "gpt-4o-mini"})
         except Exception as e:
@@ -470,15 +497,24 @@ class Smoke:
     def mic(self):
         """The microphone: Android asks once, for the WebView's request."""
         d = self.d
-        d.js("document.getElementById('assistant-toggle').click()")
-        d.until("document.getElementById('dictate')", 20, "the microphone button")
-        time.sleep(1)
-        d.tap_page("#dictate")
-        hit = d.wait_for("permission_allow|While using the app|Allow|Only this time", timeout=20, attrs=("text", "resource-id"))
-        d.shot("mic-permission")
-        d.tap_text("While using the app|permission_allow_foreground_only_button|Allow", attrs=("text", "resource-id"), timeout=10)
+        # Speech through a service (OpenAI, with a made-up key): the Android app has no speech engine of its own.
+        provider = getattr(self, "provider", None) or next(c["id"] for c in d.api("inference_status", {})["connections"] if c["kind"] == "endpoint")
+        voice = d.api("voice_settings", {"provider": provider})
+        d.api("voice_settings_save", {"provider": provider, "stamp": voice["selection"]["stamp"], "system_voice": "",
+                                      "stt": {"kind": "openai", "key": "sk-smoke-test-invalid"}, "tts": {"kind": "default"}})
+        d.js("location.reload()")
         time.sleep(3)
-        granted = "granted=true" in d.sh(f"dumpsys package {PACKAGE} | grep -A1 RECORD_AUDIO", check=False)
+        d.connect(30)
+        d.until("document.getElementById('assistant-toggle')", 30)
+        d.js("document.getElementById('assistant-toggle').click()")
+        d.until("document.getElementById('dictate')&&document.getElementById('dictate').getBoundingClientRect().width>0", 20, "the microphone button")
+        time.sleep(2)                                    # the panel has finished sliding in
+        d.tap_page("#dictate")
+        hit = d.wait_for("^While using the app$|^Only this time$|permission_allow_foreground_only_button", timeout=20, attrs=("text", "resource-id"))
+        d.shot("mic-permission")
+        d.tap_text("^While using the app$|permission_allow_foreground_only_button|^Allow$", attrs=("text", "resource-id"), timeout=10)
+        time.sleep(3)
+        granted = bool(re.search(r"RECORD_AUDIO: granted=true", d.sh(f"dumpsys package {PACKAGE}", check=False)))
         d.shot("mic-after")
         d.js("document.getElementById('dictate')?.click()")
         d.js("document.getElementById('assistant-toggle')?.click()")
@@ -515,7 +551,10 @@ class Smoke:
     def background(self):
         """Android ends the app in the background; coming back starts the service again and shows the same page."""
         d = self.d
-        d.js(f"location.href='/?pdf={self.review}'")
+        review = self.review or d.js("(async()=>{const c=await (await fetch('/api/catalog',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).json();return c.reviews.filter(r=>!r.project).at(-1)?.id})()")
+        d.js(f"location.href='/?pdf={review}'")
+        time.sleep(2)
+        d.connect(20)
         d.until("document.querySelector('#paper canvas, #paper img')", 40)
         before = d.js("location.pathname+location.search")
         d.sh("input keyevent KEYCODE_HOME")
@@ -532,17 +571,42 @@ class Smoke:
         return {"killed": not alive, "before": before, "after": after}
 
     def openwith(self):
-        """Open with: another app hands a PDF over (a content:// URI with a read grant)."""
+        """Open with: a PDF tapped in Android's Files app opens in MarkZeroPDF (a content:// URI with a read grant)."""
         d = self.d
-        name = Path(self.a.pdf).name
-        uri = "content://com.android.externalstorage.documents/document/primary%3ADownload%2F" + name
-        d.sh(f"am start -a android.intent.action.VIEW -t application/pdf -d '{uri}' --grant-read-uri-permission -n {ACTIVITY}", check=False)
-        time.sleep(5)
+        name = "Shared.pdf"                               # short, so the Files app shows the whole name
+        d.adb("push", self.a.pdf, "/sdcard/Download/" + name)
+        d.sh("touch /sdcard/Download/" + name, check=False)          # the newest file: first in the Files app
+        d.sh("am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/" + name, check=False)
+        d.sh("am start -f 0x10008000 -a android.intent.action.VIEW -d content://com.android.externalstorage.documents/document/primary%3ADownload "
+             "-t vnd.android.document/directory", check=False)
+        time.sleep(3)
+        for _ in range(8):                                # the Files app may open at the top of the storage, or scrolled
+            if d.find("^" + re.escape(name) + "$", attrs=("text",)):
+                break
+            if d.find("^Download$", attrs=("text",)) and not d.find("Files in Download", attrs=("text",)):
+                d.tap_text("^Download$", attrs=("text",))
+            else:
+                d.sh("input swipe 540 1900 540 900 400")
+            time.sleep(1.5)
+        d.shot("files-app")
+        d.tap_text("^" + re.escape(name) + "$", attrs=("text",), timeout=15)
+        time.sleep(3)
+        chooser = d.find("MarkZeroPDF", attrs=("text",))
+        if chooser and PACKAGE not in d.focused().split("mCurrentFocus")[-1].split("\n")[0]:
+            d.shot("open-with-chooser")
+            d.tap_text("MarkZeroPDF", attrs=("text",))
+            time.sleep(1)
+            if d.find("^Just once$|^JUST ONCE$", attrs=("text",)):
+                d.tap_text("^Just once$|^JUST ONCE$", attrs=("text",))
+        time.sleep(4)
         d.connect()
-        d.until("location.search.includes('pdf=')", 30, "the PDF that was handed over")
-        d.until("document.querySelector('#paper canvas, #paper img')", 40)
+        d.until("document.querySelector('#paper canvas, #paper img')", 40, "the sheet of the PDF that was handed over")
+        # The same bytes as a PDF opened before: MarkZeroPDF shows that review again, named after the file it came as.
+        named = d.until("(async()=>{const c=await (await fetch('/api/catalog',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).json();"
+                        "return c.reviews.filter(r=>!r.project).map(r=>r.name).find(n=>/Shared/.test(n))})()", 20, "the review of Shared.pdf")
+        events = [e["action"] for e in d.api("events_list", {"review": d.js("(async()=>{const c=await (await fetch('/api/catalog',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'})).json();return c.reviews.find(r=>/Shared/.test(r.name)).id})()"), "latest": True, "limit": 3})]
         d.shot("opened-with")
-        return {"url": d.js("location.pathname+location.search")}
+        return {"review": named, "events": events, "focus": d.focused().split("\n")[0][-90:]}
 
 
 def main():

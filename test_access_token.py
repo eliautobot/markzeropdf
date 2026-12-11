@@ -156,6 +156,16 @@ class WithToken(Running):
         self.assertFalse((store.DATA / "in-use.json").exists(), "the workspace is released")
 
 
+class OnAndroid(Running):
+    def test_the_agents_tab_says_that_outside_agents_work_on_a_computer(self):
+        with patch.dict(os.environ, {"MARKZERO_PLATFORM": "android"}):
+            info = qc.agent_access(1234)
+        self.assertEqual((info["available"], info["url"]), (False, "http://127.0.0.1:1234"))
+        self.assertIn("on a computer", info["note"]); self.assertNotIn("mcp", info)
+        with patch.dict(os.environ, {"MARKZERO_PLATFORM": ""}):
+            self.assertIn("mcp", qc.agent_access(1234))
+
+
 class SignInOutside(Running):
     """The ChatGPT sign-in, finished in the phone's browser, which has no token."""
 

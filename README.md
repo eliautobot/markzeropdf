@@ -17,6 +17,9 @@ Python needed. A portable zip is there too.
 
 > The app is not code-signed yet. If Windows says "Windows protected your PC", choose **More info**, then **Run anyway**.
 
+**Android** (phones and tablets): download `MarkZeroPDF-<version>-android.apk` from the same page on the phone and open
+it. See the [Guide](GUIDE.md#the-android-app).
+
 **From source** (Python 3.10 or newer):
 
 ```
@@ -53,7 +56,7 @@ Windows is the tested platform. The source also runs on macOS and Linux, without
 - **[GUIDE.md](GUIDE.md):** the complete guide to every screen, tool and setting, and the agent operations.
 - **Agents:** read `/openapi.json` from the running app, or run `python qc.py tools`. Connect an MCP client with
   `python qc.py mcp --url http://127.0.0.1:8743 --actor "My agent"`.
-- **Building the Windows app:** [packaging/README.md](packaging/README.md).
+- **Building the Windows and Android apps:** [packaging/README.md](packaging/README.md).
 - **Tests:** `python -m unittest discover`, plus the browser tests in `tests/` (Node.js and `playwright-core`).
 - **Security and privacy:** [SECURITY.md](SECURITY.md). **Changes:** [CHANGELOG.md](CHANGELOG.md).
 
