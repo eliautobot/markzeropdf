@@ -1,0 +1,618 @@
+"""MarkZeroPDF launcher, HTTP API, command line, and stdio MCP adapter."""
+import argparse
+import base64
+import csv
+import getpass
+import html
+import hashlib
+import secrets
+import socket
+from http.cookies import SimpleCookie
+import io
+import json
+import mimetypes
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+import os
+import re
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import threading
+import urllib.error
+import urllib.parse
+import urllib.request
+import webbrowser
+
+import store
+import review_agent
+import review_evidence
+import recovery
+import portfolio
+import live_activity as live
+import workspace_agent
+import dictation
+import install_speech
+import openai_voice
+import inference
+import claude_models
+import decisions
+import markups
+import layout
+import pages
+import printing
+import distribution
+import workspace_lock
+from chatgpt_account import Account
+from store import Problem, HOME, STATES, pack
+
+VERSION="0.0.1"
+UPLOAD_LIMIT=160*1024*1024                  # the largest request that carries a file. The file travels as base64 inside it,
+FILE_LIMIT=(UPLOAD_LIMIT-8192)*3//4
+OPENED_BY_HAND="open"   # how the open command names itself to the service, and how the log names it         # four characters for every three bytes, which leaves this much for the file itself.
+
+FIELDS={"review":"string","id":"string","project":"string","name":"string","label":"string","content":"string",
+        "comment":"object","changes":"object","version":"integer","comments":"array","dry_run":"boolean","after":"integer",
+        "limit":"integer","latest":"boolean","status":"string","scope":"string","owner":"string","ai":"boolean","doc":"string","page":"integer"}
+FIELDS.update(token="string",kind="string",message="string",request_id="string",phase="string",timeout="integer",seq="integer")
+FIELDS.update(new_id="string",series="string",contents="boolean")
+OPS={
+ "catalog":("List projects and review IDs. A review whose project is null is a PDF that was opened on its own, without a project.",[],[]),
+ "project_create":("Create a project with optional information and instructions.",["name"],["id","details"]),
+ "review_create":("Create a named submittal review within a project.",["project","name"],["id","details"]),
+ "project_delete":("Delete a project for good, for example one created by mistake or a finished job that is no longer wanted. An empty project is deleted directly. One that has reviews is refused with a count of what it holds: pass contents=true to delete every review in it with their sources, comments, markups, measurements, hand-off chats and history. Refused while a hand-off in it is being worked on. This cannot be undone; only a line in the workspace log, with the names and counts, stays.",["id"],["contents"]),
+ "review_delete":("Delete one review for good and leave its project in place. An empty review is deleted directly. One that holds sources, comments or markups is refused with their counts: pass contents=true to delete them, the hand-off chats and the history with it. Refused while a hand-off in it is being worked on. This cannot be undone.",["review"],["contents"]),
+ "sources_list":("List source files, page geometry and revision hashes.",["review"],[]),
+ "source_get":("Read one source record. Download its bytes at GET /file/{review}/{id}.",["review","id"],[]),
+ "pdf_open":("Open a PDF on its own, without a project, the way a PDF reader opens a file. Supply its file name and its bytes as base64 content. Returns the review that holds it, with the source ID of the PDF: use that review ID with every markup, measuring and comment operation. The same PDF opened again returns the same review, with what was drawn on it, also after its pages were changed or it was saved from MarkZeroPDF. After the file was renamed, the review shows the new file name, unless it was given a name of its own with review_update. It holds that one PDF: it takes no further sources. Remove it with review_delete. Pass id only to choose the ID of a review that is made new. Pass path, the full path of the file on this computer, so that pdf_save can save the PDF back to it.",["name","content"],["id","path"]),
+ "source_add":("Upload an immutable source revision as base64. Supply PDF, image, email, workbook or note.",["review","name","content"],["id","label"]),
+ "source_remove":("Remove a source from a review, for example a PDF added by mistake. Refused while comments are pinned on it: move or delete them first. Pass markups=true to delete the markups, measurements and sheet scales drawn on it along with it; without that a source that has markups is refused. The removal is logged, and the file's stored bytes are deleted once nothing else uses them.",["review","id"],["markups"]),
+ "pdf_import":("Import native PDF markups, including graphics-only items for visual review. Defaults to dry run.",["review","id"],["dry_run"]),
+ "comments_list":("Find comments in a review. query searches the same text as the register, including ID, title and notes. Combine with exact filters; use page=null for off-sheet comments. Offset and limit apply after filtering.",["review"],["query","status","owner","ai","scope","doc","page","offset","limit"]),
+ "comment_get":("Read one comment and its current version.",["review","id"],[]),
+ "comment_create":("Create a sheet pin or a miscellaneous comment. Set comment.text. Optional doc/page and normalized x/y.",["review","comment"],[]),
+ "comment_update":("Edit with the current version. Claimed agent edits require a token. Return proposals using work_ask for a reviewer's final response and disposition.",["review","id","version","changes"],["token"]),
+ "comment_renumber":("Change the actual comment ID and displayed pin number, including a manually placed pin. Supply its current version and exactly one of new_id (the requested number) or series (allocate the next number in that review's sequence). Returns the updated comment. Supply your claim token on an active hand-off.",["review","id","version"],["new_id","series","token"]),
+ "comment_delete":("Delete a review comment and its pin using its current saved version. Accepts pinned and off-sheet comments. Supply your claim token for an active hand-off. To remove only the marker and keep the comment, use comment_update with x and y set to null.",["review","id","version"],["token"]),
+ "work_list":("Find hand-offs. Poll phase=queued, ai=true for new work and late replies. Also returns working, needs_input, and idle chats if unfiltered.",["review"],["phase","ai"]),
+ "work_claim":("Atomically claim a queued hand-off. Keep the returned token and pass it to chat_list or handoff_context to receive instructions. Heartbeat every 40 seconds while actually working.",["review","id"],["kind"]),
+ "work_heartbeat":("Renew your two-minute work lease with the same actor and token. Stop after a question or when work stops.",["review","id","token"],[]),
+ "work_release":("Stop working and return this hand-off to the ready queue.",["review","id","token"],[]),
+ "work_ask":("Post a blocking question or decision request in AI Agent Chat and release the claim. Wait using chat_wait after the returned seq.",["review","id","token","message"],["request_id"]),
+ "chat_list":("Read up to 250 messages in this comment's hand-off chat, oldest first. Continue after the last seq. The assigned agent should pass its active claim token to receive the messages. Each row includes its deletion eligibility.",["review","id"],["after","token"]),
+ "chat_delete":("Delete one pending instruction from a comment's AI Agent Chat using its original message seq from chat_list. Received instructions and worker replies are protected. Only the named message is removed.",["review","id","seq"],[]),
+ "chat_post":("Post a human reply, or an agent update using its claim token. A human answer to a pending question requeues the hand-off. Supply request_id to retry safely.",["review","id","message"],["token","request_id"]),
+ "chat_wait":("Wait up to 30 seconds for chat messages newer than after. Pass an active agent claim token, or wait under the same external identity after your own work_ask question, to receive messages. Re-claim after a released question before working.",["review","id","after"],["timeout","token"]),
+ "comments_import":("Preview or atomically import comments with stable IDs. Existing IDs are never overwritten.",["review","comments"],["dry_run"]),
+ "events_list":("Read human and agent history. Page forward with after=last seq. latest=true returns newest first.",["review"],["id","after","limit","latest"])}
+
+OPS.update(
+ handoff_context=("Read a comment, complete hand-off chat, linked comments, project and source inventory together. The assigned agent should pass its active claim token to receive the messages.",["review","id"],["token"]),
+ source_read=("Inspect a marked page or supporting file. A PDF page image shows the original annotations and the team's markups drawn in MarkZeroPDF, and the result lists those markups with their IDs. Set markups to false to see the sheet as uploaded. Continue long text or worksheet rows with offset.",["review","id"],["page","offset","sheet","crop","markups"]),
+ source_find=("Find words printed on a PDF source and return where they are. Each match has its page, a box [left,top,right,bottom] and corner quad as page fractions, ready to use for a pin or markup. Omit page to search every sheet. Lettering plotted as linework has no selectable text and returns no matches.",["review","id","query"],["page"]),
+ review_sync=("Read a consistent review snapshot. With a current event cursor, return active leases only.",["review"],["after"]))
+FIELDS.update(offset="integer",sheet="string",crop="array",query="string",markups="boolean",markup="object",render="boolean")
+FIELDS.update(actions="array",scale="object",pages="array",all_pages="boolean",to="string")
+OPS.update(markups.OPS)
+FIELDS["details"]="object"
+FIELDS.update(from_review="string",ids="array",expected="string")
+OPS.update(portfolio.OPS)
+OPS.update(layout.OPS)
+FIELDS.update(module="string",row="integer",position="integer",areas="object",floating="object",hidden="array",collapsed="array",locked="array",sizes="object")
+OPS[live.FOCUS]=live.SPEC
+FIELDS.update(mode="string",action="string",field="string",text="string",x="number",y="number")
+OPS.update(pages.OPS)
+FIELDS.update(order="array",at="integer",from_id="string",unpin="boolean",edit="integer",path="string",replace="boolean",sha256="string",save_as="boolean")
+OPS.update(printing.OPS)
+FIELDS.update(printer="string",settings="object",job="string")
+
+def fields_schema(edit=False):
+    props={k:{"type":"string"} for k in ("title","text","owner","notes","response","scope","doc","reviewer","location")}
+    props.update(ai={"type":"boolean"},status={"type":"string","enum":list(STATES)},linked={"type":"array","items":{"type":"string"}},
+                 page={"type":["integer","null"]},x={"type":["number","null"],"minimum":0,"maximum":1},y={"type":["number","null"],"minimum":0,"maximum":1})
+    if not edit: props.update(id={"type":"string"},meta={"type":"object"})
+    return {"type":"object","properties":props,"required":[] if edit else ["text"],"additionalProperties":False}
+def schema(name):
+    _,req,opt=OPS[name]; props={k:{"type":FIELDS[k]} for k in req+opt}
+    if name==live.FOCUS:props["action"]["enum"]=["view","draft","finish","cancel"];props["field"]["enum"]=sorted(live.FIELDS)
+    if "changes" in props: props["changes"]=fields_schema(True)
+    if "ids" in props:props["ids"]["items"]={"type":"string"}
+    if "details" in props:
+        props["details"]={"type":"object","additionalProperties":False,"properties":{k:{"type":"string"} for k in portfolio.FIELDS[name.split("_")[0]]}}
+    if "crop" in props: props["crop"].update(items={"type":"number","minimum":0,"maximum":1},minItems=4,maxItems=4)
+    if "comment" in props: props["comment"]=fields_schema()
+    if "comments" in props: props["comments"]["items"]=fields_schema()
+    if "status" in props: props["status"]["enum"]=list(STATES)
+    if name=="comments_list":props["page"]["type"]=["integer","null"]
+    if "phase" in props: props["phase"]["enum"]=["queued","working","needs_input","idle"]
+    if "kind" in props: props["kind"]["enum"]=["agent","human"]
+    if "timeout" in props:props["timeout"].update(minimum=0,maximum=30)
+    if name=="chat_delete":props["seq"].update(minimum=1,description="The original message sequence returned by chat_list.")
+    if name=="source_find":props["page"]["minimum"]=1
+    if name in markups.OPS:markups.adjust_schema(name,props)
+    if name in layout.OPS:layout.adjust_schema(name,props)
+    if name in pages.OPS:pages.adjust_schema(name,props)
+    if name in printing.OPS:printing.adjust_schema(name,props)
+    if name=="pdf_open":props["path"]["description"]="Full path of the file on this computer, so that pdf_save can save the PDF back to it."
+    if name=="source_remove":props["markups"]["description"]="true to delete the markups, measurements and sheet scales on the source with it."
+    if name=="project_delete":props["contents"]["description"]="true to delete the reviews in the project and everything recorded in them. Only after the user has agreed to lose them."
+    if name=="review_delete":props["contents"]["description"]="true to delete the sources, comments and markups in the review with it. Only after the user has agreed to lose them."
+    result={"type":"object","properties":props,"required":req,"additionalProperties":False}
+    if name=="comment_renumber":
+        props["id"]["description"]="The existing comment or pin number."
+        props["new_id"]["description"]="Exact replacement number requested by the user."
+        props["series"]["description"]="Numbering prefix, including its separator, such as PL-. Allocates the next number from that review."
+        result["oneOf"]=[{"required":["new_id"]},{"required":["series"]}]
+    return result
+def openapi():
+    return {"openapi":"3.1.0","info":{"title":"MarkZeroPDF","version":VERSION},"paths":{
+        "/api/"+n:{"post":{"operationId":n,"summary":d[0],"parameters":[{"in":"header","name":"X-Actor","required":n in store.WRITES,"schema":{"type":"string"}},{"in":"header","name":"X-Agent-Session","description":"Stable identifier for this external agent run.","schema":{"type":"string"}},{"in":"header","name":"X-Client","description":"Client or integration name.","schema":{"type":"string"}}],
+            "requestBody":{"required":True,"content":{"application/json":{"schema":schema(n)}}},
+            "responses":{"200":{"description":"JSON result"},"400":{"description":"Invalid input"},"409":{"description":"Version or identifier conflict"}}}} for n,d in OPS.items()}}
+def output(rows,fmt):
+    if fmt=="json":return pack(rows).encode()
+    if fmt=="jsonl":return "".join(pack(r)+"\n" for r in rows).encode()
+    keys=["id","title","text","status","response","notes","owner","ai","scope","doc","page","x","y","location","reviewer","version","linked","meta"]
+    def values(row):
+        return [pack(row[k]) if isinstance(row.get(k),(list,dict)) else row.get(k,"") for k in keys]
+    if fmt=="xlsx":
+        try: import openpyxl
+        except ImportError: raise Problem("Install openpyxl to export Excel",422)
+        wb=openpyxl.Workbook(); ws=wb.active;ws.title="Review comments";ws.append(keys)
+        for row in rows:
+            ws.append(values(row))
+            for cell in ws[ws.max_row]:
+                if cell.data_type=="f": cell.data_type="s"
+        ws.freeze_panes="D2";ws.auto_filter.ref=ws.dimensions
+        for col,width in {"A":16,"B":32,"C":75,"D":18,"E":55,"F":48,"G":24,"H":10,"I":25,"J":18}.items():ws.column_dimensions[col].width=width
+        buf=io.BytesIO();wb.save(buf);return buf.getvalue()
+    raise Problem("Unknown export format")
+
+class LocalServer(ThreadingHTTPServer):
+    request_queue_size=64
+    allow_reuse_address=os.name!="nt"
+
+    def server_bind(self):
+        if os.name=="nt":
+            self.socket.setsockopt(socket.SOL_SOCKET,socket.SO_EXCLUSIVEADDRUSE,1)
+        super().server_bind()
+
+    def __init__(self,*args):
+        self.slots=threading.BoundedSemaphore(48)
+        super().__init__(*args)
+
+    def process_request(self,request,address):
+        if self.slots.acquire(blocking=False):
+            try:return super().process_request(request,address)
+            except BaseException:
+                self.slots.release()
+                raise
+        try:request.sendall(b"HTTP/1.0 503 Service Unavailable\r\nRetry-After: 2\r\nContent-Length: 0\r\n\r\n")
+        finally:self.shutdown_request(request)
+
+    def process_request_thread(self,request,address):
+        try:super().process_request_thread(request,address)
+        finally:self.slots.release()
+
+class BrowserAccounts:
+    def __init__(self):
+        self.lock=threading.Lock()
+        self.accounts={}
+        self.install=Account()
+
+    def get(self,session):
+        with self.lock:
+            digest=hashlib.sha256(session.encode()).hexdigest()
+            if digest not in self.accounts:
+                state=self.install.read()
+                if not self.install.path.exists():self.install.save(state)
+                self.accounts[digest]=Account(self.install.path.parent/"browsers"/(digest+".bin"),state["host"])
+            return self.accounts[digest]
+
+BROWSER_ACCOUNTS=BrowserAccounts()
+WORKSPACE_ASSISTANT=workspace_agent.WorkspaceAssistant(OPS,schema)
+
+class Handler(BaseHTTPRequestHandler):
+    timeout=120
+    def log_message(self,*args): pass
+    def reply(self,body,ctype="application/json; charset=utf-8",status=200,attachment=None,cache=None):
+        if not isinstance(body,bytes):body=pack(body).encode()
+        self.send_response(status);self.send_header("Content-Type",ctype);self.send_header("Content-Length",str(len(body)))
+        self.send_header("X-Content-Type-Options","nosniff");self.send_header("Cache-Control",cache or ("no-store" if "vendor/" not in self.path else "private,max-age=3600"))
+        self.send_header("Referrer-Policy","no-referrer")
+        if getattr(self,"new_session",None):
+            self.send_header("Set-Cookie",self.session_cookie()+"="+self.new_session+"; Path=/; HttpOnly; SameSite=Lax; Max-Age=2592000")
+        if attachment:self.send_header("Content-Disposition","attachment; filename*=UTF-8''"+urllib.parse.quote(attachment))
+        self.end_headers();self.wfile.write(body)
+    def handle_error(self,e):
+        if isinstance(e,(ConnectionResetError,ConnectionAbortedError,BrokenPipeError)):return
+        if isinstance(e,sqlite3.IntegrityError):e=Problem("Duplicate ID or missing parent project/review",409)
+        if isinstance(e,sqlite3.OperationalError) and any(word in str(e).lower() for word in ("locked","busy")):
+            # Another program held the database past the wait limit.
+            e=store.busy()
+        if isinstance(e,(KeyError,ValueError,TypeError)):e=Problem(str(e))
+        if not isinstance(e,Problem):
+            print(repr(e),file=sys.stderr);e=Problem("Internal service error",500)
+        self.reply({"error":str(e)},status=e.status)
+    def local(self):
+        allowed={f"127.0.0.1:{self.server.server_port}",f"localhost:{self.server.server_port}"}
+        forwarded=os.environ.get("MARKZERO_FORWARD_PORT","")
+        if forwarded.isdigit() and 0<int(forwarded)<65536:
+            allowed.update({f"127.0.0.1:{forwarded}",f"localhost:{forwarded}"})
+        if self.headers.get("Host") not in allowed: raise Problem("Use the local service address",403)
+        origin=self.headers.get("Origin")
+        if origin and origin not in {"http://"+x for x in allowed}: raise Problem("Invalid browser origin",403)
+    def do_POST(self):
+        try:
+            self.local();op=self.path.removeprefix("/api/")
+            internal={"chatgpt_status","chatgpt_login","chatgpt_logout","chatgpt_models","chatgpt_run","chatgpt_test","export_view","agent_access"}|install_speech.PRIVATE|openai_voice.PRIVATE|workspace_agent.PRIVATE|inference.PRIVATE|claude_models.PRIVATE|decisions.PRIVATE
+            if not self.path.startswith("/api/") or op not in OPS.keys()|internal:raise Problem("Unknown operation",404)
+            if self.headers.get_content_type()!="application/json":raise Problem("Send application/json",415)
+            count=int(self.headers.get("Content-Length","0"))
+            limit=4*1024*1024
+            if op in {"source_add","pdf_open","comments_import","pages_insert"}:limit=UPLOAD_LIMIT
+            elif op=="assistant_attach":limit=46*1024*1024
+            elif op in {"stamp_add","image_add"}:limit=4*((markups.MAX_STAMP_BYTES+2)//3)+8192
+            elif op in {"markup_create","markup_update"}:limit=8*1024*1024
+            elif op=="markup_batch":limit=32*1024*1024
+            elif op=="voice_transcribe":
+                # Base64 uses four characters per three input bytes. Allow room for the JSON envelope.
+                limit=4*((dictation.MAX_AUDIO_BYTES+2)//3)+8192
+            if not 0<count<=limit:raise Problem("Request body is empty or exceeds the operation size limit",413)
+            p=store.obj(json.loads(self.rfile.read(count)))
+            if op in internal:
+                if self.headers.get("Origin")!="http://"+self.headers.get("Host",""):
+                    raise Problem("Open this control in the local MarkZeroPDF dashboard.",403)
+                return self.dashboard(op,p)
+            _,req,opt=OPS[op]
+            if set(p)-set(req+opt) or set(req)-set(p):raise Problem("Invalid parameters. See /openapi.json")
+            client=self.headers.get("X-Client","api")[:50];actor=urllib.parse.unquote(self.headers.get("X-Actor",""))
+            def execute():
+                if op=="source_read":return review_evidence.page_read(**p)
+                if op=="source_find":return review_evidence.find_text(**p)
+                if op=="handoff_context":return review_evidence.context(**p,actor=actor,client=client)
+                return store.execute(op,p,client,actor)
+            same_origin=self.headers.get("Origin")=="http://"+self.headers.get("Host","")
+            dashboard=client=="dashboard" and same_origin
+            if dashboard and op!=live.FOCUS:return self.reply(execute())
+            # A file the person opens from Windows is their own doing, like a click on the screen. It is not
+            # announced as an agent's step, so the windows that are open stay on what they show.
+            if client==OPENED_BY_HAND and op=="pdf_open":return self.reply(execute())
+            if same_origin and client=="Browser agent" and op=="chat_list" and self.headers.get("X-Chat-View")=="sync":
+                # This tab follows the comment already on screen. Deliver its thread without
+                # broadcasting the automatic refresh as a new navigation by the operator.
+                return self.reply(execute())
+            who=live.identity(client,actor or client,self.headers.get("X-Agent-Session"))
+            self.reply(live.observe(who,op,p,execute))
+        except Exception as e:self.handle_error(e)
+    def session_cookie(self):
+        return f"markzeropdf_session_{self.server.server_port}"
+
+    def account(self,create=False):
+        if self.headers.get("Host")!=f"127.0.0.1:{self.server.server_port}":
+            raise Problem("Use the local 127.0.0.1 address for assistant settings.",403)
+        cookies=SimpleCookie(self.headers.get("Cookie",""))
+        session=cookies.get(self.session_cookie())
+        if session and re.fullmatch(r"[A-Za-z0-9_-]{43}",session.value):return BROWSER_ACCOUNTS.get(session.value)
+        if not create:raise Problem("Open assistant connections in this browser first.",403)
+        self.new_session=secrets.token_urlsafe(32)
+        return BROWSER_ACCOUNTS.get(self.new_session)
+
+    def dashboard(self,op,p):
+        if op=="agent_access":return self.reply(agent_access(self.server.server_port))
+        if op in install_speech.PRIVATE:
+            self.account()    # only a browser that has opened the connections on this computer starts a download
+            return self.reply(install_speech.operation(op))
+        if op in openai_voice.PRIVATE:return self.reply(openai_voice.audio_operation(self.account(),op,p))
+        if op in claude_models.PRIVATE:return self.reply(claude_models.operation(self.account(),op,p))
+        if op in decisions.PRIVATE:return self.reply(decisions.settings(self.account(),op,p))
+        if op in inference.PRIVATE:
+            acc=self.account(create=op=="inference_status")
+            if op in {"inference_status","inference_save","inference_select","inference_remove"}:
+                return self.reply(inference.settings(acc,op,p))
+            session=inference.resolve(acc,p.get("provider"))
+            if op=="inference_models":return self.reply(session.models())
+            if op=="inference_test":
+                result=session.test(store.string(p.get("model"),"model",True,200)) if isinstance(session,inference.Connection) else review_agent.verify_connection(session)
+                return self.reply(result)
+            return self.reply(review_agent.start(p["review"],p["id"],p["model"],session,p.get("effort","default")),status=202)
+        if op in workspace_agent.PRIVATE:
+            acc=self.account(create=op in ("assistant_list","assistant_new"))
+            actor=urllib.parse.unquote(self.headers.get("X-Actor","")) or getpass.getuser()
+            if op=="assistant_send":acc=inference.resolve(acc,p.get("provider"))
+            return self.reply(WORKSPACE_ASSISTANT.endpoint(op,p,acc,actor))
+        acc=self.account(create=op=="chatgpt_status") if op.startswith("chatgpt_") else None
+        if op=="chatgpt_status":return self.reply(acc.status())
+        if op=="chatgpt_login":
+            callback=f"http://127.0.0.1:{self.server.server_port}/auth/callback"
+            return self.reply(acc.start(callback,p.get("profile","")))
+        if op=="chatgpt_logout":return self.reply(acc.logout())
+        if op=="chatgpt_models":return self.reply(acc.models())
+        if op=="chatgpt_test":return self.reply(review_agent.verify_connection(acc))
+        if op=="chatgpt_run":return self.reply(review_agent.start(p["review"],p["id"],p["model"],acc,p.get("effort","default")),status=202)
+        ids=p.get("ids")
+        if not isinstance(ids,list) or any(not isinstance(id,str) for id in ids):raise Problem("Choose comment IDs to export.")
+        rows={r["id"]:r for r in store.execute("comments_list",{"review":p["review"]})}
+        if set(ids)-rows.keys():raise Problem("The register changed. Refresh before exporting.",409)
+        return self.reply(output([rows[k] for k in dict.fromkeys(ids)],"xlsx"),
+                          "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",attachment=p["review"]+"-view.xlsx")
+    def external_reader(self):
+        return live.identity(self.headers.get("X-Client","api"),urllib.parse.unquote(self.headers.get("X-Actor","")) or "API",self.headers.get("X-Agent-Session"))
+
+    def do_GET(self):
+        try:
+            self.local();url=urllib.parse.urlsplit(self.path);parts=urllib.parse.unquote(url.path).strip("/").split("/")
+            if parts==["live-activity"]:
+                q=urllib.parse.parse_qs(url.query);after=max(0,int(q.get("after",["0"])[0]))
+                return self.reply(live.feed.page(after,q.get("instance",[""])[0]))
+            if parts==["health"]:return self.reply({"service":"markzeropdf","version":VERSION,"instance":instance_id()})
+            if parts==["ready"]:
+                with store.connection() as db:
+                    for table in ("projects","reviews","comments","events","work_claims"):
+                        db.execute("SELECT 1 FROM "+table+" LIMIT 1")
+                    for row in db.execute("SELECT body FROM sources UNION ALL SELECT body FROM stamps"):
+                        s=json.loads(row[0]);path=store.DATA/"files"/s["sha256"]
+                        if not path.is_file() or path.stat().st_size!=s["size"]:raise Problem("Source storage is incomplete",503)
+                return self.reply({"ready":True})
+            if parts==["auth","callback"]:
+                try:
+                    self.account().finish(dict(urllib.parse.parse_qsl(url.query)))
+                    message="Your ChatGPT account is connected."
+                except Problem as e:message=str(e)
+                body='<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"><main class="auth-result"><h1>MarkZeroPDF</h1><p>'+html.escape(message)+'</p><a href="/">Return to MarkZeroPDF</a></main>'
+                return self.reply(body.encode(),"text/html; charset=utf-8")
+            if parts==["openapi.json"]:return self.reply(openapi())
+            if parts==["guide"]:return self.reply((HOME/"README.md").read_bytes(),"text/plain; charset=utf-8")
+            if parts==["identity"]:return self.reply({"name":getpass.getuser(),"file_limit":FILE_LIMIT})
+            if len(parts)==3 and parts[0]=="file":
+                s=store.execute("source_get",dict(review=parts[1],id=parts[2]))
+                ext=Path(s["name"]).suffix.lower()
+                typ={".pdf":"application/pdf",".png":"image/png",".jpg":"image/jpeg",".jpeg":"image/jpeg",".md":"text/plain; charset=utf-8"}.get(ext,"application/octet-stream")
+                reviewer_browser=self.headers.get("Sec-Fetch-Mode") and not self.headers.get("X-Agent-Session") and not self.headers.get("X-Actor")
+                read=lambda:(store.DATA/"files"/s["sha256"]).read_bytes()
+                raw=read() if reviewer_browser else live.observe(self.external_reader(),"file_open",dict(review=parts[1],id=parts[2]),read)
+                return self.reply(raw,typ,attachment=s["name"] if typ=="application/octet-stream" or url.query=="download" else None)
+            if len(parts)==3 and parts[0]=="export":
+                rev,fmt=parts[1:];store.key(rev)
+                if fmt=="jsonl":
+                    rows=[];after=0
+                    while True:
+                        lot=store.execute("events_list",dict(review=rev,after=after,limit=1000))
+                        if not lot:break
+                        rows.extend(lot);after=lot[-1]["seq"]
+                else:rows=store.execute("comments_list",dict(review=rev))
+                payload=output(rows,fmt)
+                if not self.headers.get("Sec-Fetch-Mode") or self.headers.get("X-Actor"):
+                    live.feed.publish(self.external_reader(),"export_review","viewed",{"review":rev,"mode":"register"})
+                return self.reply(payload,{"xlsx":"application/vnd.openxmlformats-officedocument.spreadsheetml.sheet","json":"application/json","jsonl":"application/x-ndjson"}.get(fmt,"application/octet-stream"),attachment=rev+"."+fmt)
+            if len(parts)==2 and parts[0]=="stamp":
+                # A stamp ID is derived from the image bytes, so the picture behind a URL never changes.
+                raw,typ=markups.stamp_file(parts[1])
+                return self.reply(raw,typ,cache="private,max-age=31536000,immutable")
+            if len(parts)==3 and parts[0]=="markup-pdf":
+                q=urllib.parse.parse_qs(url.query)
+                chosen=lambda k:q.get(k,["0"])[0] in ("1","true")
+                name,raw,_=markups.export_pdf(store.key(parts[1]),store.key(parts[2]),flatten=chosen("flatten"),pins=chosen("pins"))
+                if not self.headers.get("Sec-Fetch-Mode") or self.headers.get("X-Actor"):
+                    live.feed.publish(self.external_reader(),"markup_export","viewed",{"review":parts[1],"doc":parts[2]})
+                return self.reply(raw,"application/pdf",attachment=name)
+            if len(parts)==3 and parts[0]=="pages-pdf":
+                # Some pages of a PDF as a new file, the way Extract Pages makes one.
+                q=urllib.parse.parse_qs(url.query);rev,doc=store.key(parts[1]),store.key(parts[2])
+                count=len(store.execute("source_get",dict(review=rev,id=doc))["pages"])
+                made=store.execute("pages_extract",dict(review=rev,id=doc,pages=pages.parse_pages(q.get("pages",[""])[0],count),markups=q.get("markups",["1"])[0] not in ("0","false")))
+                if not self.headers.get("Sec-Fetch-Mode") or self.headers.get("X-Actor"):
+                    live.feed.publish(self.external_reader(),"pages_extract","viewed",{"review":rev,"doc":doc})
+                return self.reply(base64.b64decode(made["content"]),"application/pdf",attachment=made["name"])
+            if parts==["program-copy"]:
+                # The program alone, for a teammate: no projects, documents, chats or saved connections.
+                name,raw=distribution.shareable(VERSION)
+                return self.reply(raw,"application/zip",attachment=name)
+            root=store.ASSETS
+            if parts==[""] and self.headers.get("Host")==f"localhost:{self.server.server_port}":
+                self.send_response(302);self.send_header("Location",f"http://127.0.0.1:{self.server.server_port}/")
+                self.end_headers();return
+            file=(root/("/".join(parts) if parts!=[""] else "index.html")).resolve()
+            if not file.is_relative_to(root) or not file.is_file():raise Problem("File not found",404)
+            self.reply(file.read_bytes(),{".mjs":"text/javascript",".js":"text/javascript",".css":"text/css",".html":"text/html; charset=utf-8",".wasm":"application/wasm",".ico":"image/x-icon",".png":"image/png",".svg":"image/svg+xml"}.get(file.suffix,mimetypes.guess_type(str(file))[0] or "application/octet-stream"))
+        except Exception as e:self.handle_error(e)
+
+def agent_access(port):
+    """How an agent on this computer reaches this running copy: its address, and commands that name this copy's own files.
+
+    The paths differ between a source folder and the installed Windows app, so the program states them itself."""
+    url=f"http://127.0.0.1:{port}"
+    python=Path(sys.executable)
+    # The windowed interpreter has no input or output streams, and an MCP client talks over exactly those.
+    if python.name.lower()=="pythonw.exe" and python.with_name("python.exe").is_file():python=python.with_name("python.exe")
+    program=[str(python),"-B",str(Path(__file__).resolve())]
+    connect=["--url",url]
+    return {"url":url,"operations":len(OPS),
+            "mcp":{"mcpServers":{"markzeropdf":{"command":program[0],"args":program[1:]+["mcp","--actor","AI Agent"]+connect}}},
+            "cli":subprocess.list2cmdline(program+["call","catalog"]+connect),
+            "tools":subprocess.list2cmdline(program+["tools"]+connect),
+            "rest":f"POST {url}/api/<operation>  with a JSON body, Content-Type: application/json and an X-Actor header naming the agent"}
+
+def instance_id():
+    """Identifies this folder and its data, so a launcher can tell its own running service from another copy."""
+    return hashlib.sha256((str(HOME)+"|"+str(store.DATA)).encode()).hexdigest()[:16]
+
+DEFAULT_URL=os.environ.get("MARKZERO_URL",f"http://127.0.0.1:{store.PORT}")
+MCP_SESSION=secrets.token_hex(12)
+def call(url,op,args,actor,client):
+    req=urllib.request.Request(url.rstrip("/")+"/api/"+op,data=pack(args).encode(),
+        headers={"Content-Type":"application/json","X-Actor":urllib.parse.quote(actor,safe=""),"X-Client":client,**({"X-Agent-Session":MCP_SESSION} if client=="mcp" else {})})
+    try:
+        with inference.opener(req.full_url).open(req,timeout=180) as r:return json.load(r)
+    except urllib.error.HTTPError as e:
+        with e:
+            try:message=json.load(e).get("error",str(e))
+            except ValueError:message=str(e)
+        raise Problem(message,e.code) from None
+    except urllib.error.URLError as e:raise Problem("Start MarkZeroPDF first, or set MARKZERO_URL. "+str(e.reason))
+
+def read_register(path,sources):
+    """Read the exported JSON/Excel layout, CSV, or a matching ERC Comments worksheet."""
+    if path.suffix.lower()==".json":
+        rows=json.loads(path.read_text(encoding="utf-8-sig"))
+        if not isinstance(rows,list):raise Problem("Expected an array of comments")
+        for r in rows:store.obj(r).pop("version",None)
+        return rows
+    if path.suffix.lower()==".csv":
+        with path.open(encoding="utf-8-sig",newline="") as f:records=list(csv.DictReader(f))
+    elif path.suffix.lower()==".xlsx":
+        try:import openpyxl
+        except ImportError:raise Problem("Install openpyxl to import Excel")
+        book=openpyxl.load_workbook(path,read_only=True,data_only=False)
+        try:
+            ws=next((book[n] for n in ("ERC Comments","Review comments") if n in book.sheetnames),book.active)
+            values=iter(ws.values);header=next(values,());records=[dict(zip(header,row)) for row in values if any(x is not None for x in row)]
+        finally:book.close()
+    else:raise Problem("Choose JSON, CSV or XLSX")
+    aliases={"Comment Number":"id","Comment":"text","Assigned To":"owner","Response Status":"status","Response":"response","Notes":"notes","Reviewer":"reviewer","Scope":"scope","Source PDF Page":"page","Source Location":"location"}
+    known={s["name"].casefold():s["id"] for s in sources};rows=[]
+    for index,record in enumerate(records,2):
+        raw={aliases.get(k,k):v for k,v in record.items() if aliases.get(k,k) in {*store.DEFAULT,"id"} and v not in (None,"")}
+        if not raw.get("id") or not raw.get("text"):raise Problem(f"Row {index} requires id/text or Comment Number/Comment")
+        for k in ("linked","meta"):
+            if k in raw and isinstance(raw[k],str):raw[k]=json.loads(raw[k])
+        for k in ("x","y"):
+            if k in raw:raw[k]=float(raw[k])
+        if "page" in raw:raw["page"]=int(raw["page"])
+        if "ai" in raw and isinstance(raw["ai"],str):
+            if raw["ai"].lower() not in ("true","false","1","0"):raise Problem(f"Invalid AI flag in row {index}")
+            raw["ai"]=raw["ai"].lower() in ("true","1")
+        original=record.get("Source File")
+        if original and not raw.get("doc"):
+            match=re.match(r'=HYPERLINK\("([^"]+)"',str(original),re.I)
+            name=urllib.parse.unquote(match[1] if match else str(original)).split("#")[0].replace("\\","/").split("/")[-1]
+            if name.casefold() not in known:raise Problem(f"Row {index}: upload source {name!r} first")
+            raw["doc"]=known[name.casefold()]
+        labels={v:k for k,v in STATES.items()}
+        labels.update({"Not Started":"unaddressed","Closed":"closed"})
+        raw["status"]=labels.get(raw.get("status"),raw.get("status","unaddressed"))
+        if "Comment Number" in record:
+            meta=raw.setdefault("meta",{})
+            for col,k in (("Source Comment ID","source_id"),("Source Review Status","source_review_status"),("Source Date","source_date"),("Sheet / Page","sheet_page"),("Markup Context / Interpretation","context"),("Category","category")):
+                if record.get(col) is not None:meta[k]=str(record[col])
+            if record.get("Related Comments"):raw["linked"]=re.findall(r"[A-Za-z]+-\d+",str(record["Related Comments"]))
+        rows.append(raw)
+    return rows
+def mcp(url,actor):
+    for line in sys.stdin:
+        req={};result=None;err=None
+        try:
+            req=json.loads(line);method=req["method"];params=req.get("params",{})
+            if "id" not in req:continue
+            if method=="initialize":
+                ver=params.get("protocolVersion")
+                result={"protocolVersion":ver if ver in {"2025-11-25","2025-06-18","2025-03-26","2024-11-05"} else "2025-11-25",
+                        "capabilities":{"tools":{}},"serverInfo":{"name":"markzeropdf","version":VERSION}}
+            elif method=="ping":result={}
+            elif method=="tools/list":result={"tools":[{"name":n,"description":d[0],"inputSchema":schema(n)} for n,d in OPS.items()]}
+            elif method=="tools/call":
+                name=params["name"]
+                if name not in OPS:raise Problem("Unknown tool")
+                try:
+                    val=call(url,name,params.get("arguments",{}),actor,"mcp")
+                    img=val.pop("image",None) if name in ("source_read","print_preview") else None
+                    result={"content":[{"type":"text","text":pack(val)}]}
+                    if img:   # a page as JPEG data URL, or a printed sheet as plain PNG base64
+                        result["content"].append({"type":"image","mimeType":"image/png" if name=="print_preview" else "image/jpeg","data":img.split(",",1)[-1]})
+                except Problem as e:result={"isError":True,"content":[{"type":"text","text":str(e)}]}
+            else: err={"code":-32601,"message":"Unknown method"}
+        except Exception as e:err={"code":-32602,"message":str(e)}
+        print(pack({"jsonrpc":"2.0","id":req.get("id"),**({"error":err} if err else {"result":result})}),flush=True)
+
+def open_file(url,path,actor):
+    """Hand a PDF on this computer to the running service, to be shown on its own. Adds the address that shows it."""
+    if not path.is_file():raise Problem(f"{path} was not found.")
+    size=path.stat().st_size
+    if size>FILE_LIMIT:
+        raise Problem(f"{path.name} is {size/1048576:.0f} MB. MarkZeroPDF opens PDFs of up to {FILE_LIMIT//1048576} MB.")
+    # The service is told where the file is, so that Save can write the PDF back to it.
+    result=call(url,"pdf_open",dict(name=path.name,content=base64.b64encode(path.read_bytes()).decode(),path=str(path.resolve())),actor,OPENED_BY_HAND)
+    return dict(result,address=url.rstrip("/")+"/?pdf="+urllib.parse.quote(result["review"],safe=""))
+
+def main():
+    a=argparse.ArgumentParser(description=__doc__);s=a.add_subparsers(dest="cmd",required=True)
+    serve=s.add_parser("serve");serve.add_argument("--port",type=int,default=store.PORT);serve.add_argument("--open",action="store_true")
+    s.add_parser("check",help="Report anything that would stop MarkZeroPDF on this computer.")
+    share=s.add_parser("package",help="Write a zip of the program without any review data, to share with a teammate.")
+    share.add_argument("archive",type=Path,nargs="?")
+    backup=s.add_parser("backup");backup.add_argument("archive",type=Path)
+    restore=s.add_parser("restore");restore.add_argument("archive",type=Path);restore.add_argument("destination",type=Path)
+    for name in ("call","mcp","upload","import","tools","open"):
+        cmd=s.add_parser(name,help="Open a PDF on its own, without a project, in the running MarkZeroPDF." if name=="open" else None);cmd.add_argument("--url",default=DEFAULT_URL);cmd.add_argument("--actor",default=os.environ.get("MARKZERO_ACTOR","AI Agent" if name=="mcp" else getpass.getuser()))
+        if name=="call":cmd.add_argument("operation",choices=OPS);cmd.add_argument("--json",default="{}");cmd.add_argument("--file",type=Path)
+        if name in ("upload","import"):cmd.add_argument("review");cmd.add_argument("file",type=Path)
+        if name=="upload":cmd.add_argument("--id");cmd.add_argument("--label")
+        if name=="open":
+            cmd.add_argument("file",type=Path)
+            cmd.add_argument("--address",action="store_true",help="Print only the address that shows the PDF.")
+            cmd.add_argument("--show",action="store_true",help="Also show it in the default browser.")
+        if name=="import":cmd.add_argument("--commit",action="store_true")
+    args=a.parse_args()
+    if args.cmd=="check":sys.exit(distribution.check())
+    if args.cmd=="package":
+        made=distribution.package(VERSION,args.archive)
+        print(f"Created {made['package']}  ({made['megabytes']} MB, {made['files']} files)")
+        print("It holds the program only: no projects, documents, chats or saved connections.")
+        print('A teammate extracts it and double-clicks "Start MarkZeroPDF".')
+        return
+    if args.cmd=="backup":print(pack(recovery.backup(args.archive)));return
+    if args.cmd=="restore":print(pack(recovery.restore(args.archive,args.destination)));return
+    if args.cmd=="serve":
+        store.initialize()
+        try:server=LocalServer(("127.0.0.1",args.port),Handler)
+        except OSError:
+            # The port is taken. Find out by whom, so the reviewer is told what to do instead of seeing a socket error.
+            url=f"http://127.0.0.1:{args.port}"
+            try:
+                with inference.opener(url).open(url+"/health",timeout=3) as reply:running=json.load(reply)
+            except Exception:running=None
+            if isinstance(running,dict) and running.get("service")=="markzeropdf":
+                if running.get("instance")==instance_id():
+                    print("MarkZeroPDF is already running at "+url,flush=True)
+                    if args.open:webbrowser.open(url)
+                    return
+                raise Problem(f"Another copy of MarkZeroPDF (version {running.get('version','unknown')}) is already using port {args.port}. "
+                              f"Close that copy's window first, or give this copy its own port: set \"port\" in instance.json to a free number such as {args.port+1}.") from None
+            raise Problem(f"Port {args.port} is being used by another program. "
+                          f"Set \"port\" in instance.json to a free number such as {args.port+1}, then start MarkZeroPDF again.") from None
+        try:release=workspace_lock.claim(store.DATA)
+        except Problem:
+            server.server_close()
+            raise
+        url=f"http://127.0.0.1:{server.server_port}";print(url,flush=True)
+        if args.open:threading.Timer(.4,webbrowser.open,args=[url]).start()
+        try:server.serve_forever()
+        except KeyboardInterrupt:pass
+        finally:
+            release();server.server_close()
+        return
+    if args.cmd=="mcp":return mcp(args.url,args.actor)
+    if args.cmd=="tools":result={n:{"description":d[0],"schema":schema(n)} for n,d in OPS.items()}
+    elif args.cmd=="call":
+        p=json.loads(args.file.read_text(encoding="utf-8-sig") if args.file else args.json)
+        result=call(args.url,args.operation,p,args.actor,"cli")
+    elif args.cmd=="open":
+        result=open_file(args.url,args.file,args.actor)
+        if args.show:webbrowser.open(result["address"])
+        if args.address:print(result["address"]);return
+    elif args.cmd=="upload":
+        p=dict(review=args.review,name=args.file.name,content=base64.b64encode(args.file.read_bytes()).decode())
+        if args.id:p["id"]=args.id
+        if args.label:p["label"]=args.label
+        result=call(args.url,"source_add",p,args.actor,"cli")
+    else:
+        sources=call(args.url,"sources_list",{"review":args.review},args.actor,"cli")
+        rows=read_register(args.file,sources)
+        result=call(args.url,"comments_import",dict(review=args.review,comments=rows,dry_run=not args.commit),args.actor,"cli")
+    print(json.dumps(result,ensure_ascii=False,indent=2))
+if __name__=="__main__":
+    for stream in (sys.stdin,sys.stdout,sys.stderr):
+        if hasattr(stream,"reconfigure"):stream.reconfigure(encoding="utf-8")
+    try:main()
+    except (Problem,OSError,ValueError) as e:print(str(e),file=sys.stderr);sys.exit(1)
+

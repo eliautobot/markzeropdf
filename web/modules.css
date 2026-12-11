@@ -1,0 +1,136 @@
+/* The workspace is a page with a dock on each side. Tool modules sit in the docks or float over the page. */
+.app { position:relative; grid-template-columns:auto minmax(0,1fr) auto; grid-template-rows:minmax(0,1fr) }
+.app > .dock-left { grid-column:1; grid-row:1 }
+.app > .center { grid-column:2; grid-row:1; position:relative; display:flex; flex-direction:column; min-width:0; min-height:0 }
+.app > .dock-right { grid-column:3; grid-row:1 }
+.center > main { flex:1 1 auto }
+.dock { min-width:0 }
+.dock-left, .dock-right { display:flex; flex-direction:column; min-height:0; overflow:hidden auto; background:var(--side) }
+.dock-left { width:min(var(--dock-left,237px),45vw); border-right:1px solid var(--line) }
+.dock-right { width:min(var(--dock-right,300px),45vw); border-left:1px solid var(--line) }
+.dock-left.vacant, .dock-right.vacant { width:0; border:0 }
+/* A side dock whose modules are all collapsed needs only the room of their names. */
+.dock-left:not(.vacant):not(:has(> .module:not(.collapsed))), .dock-right:not(.vacant):not(:has(> .module:not(.collapsed))) { width:auto }
+.dock-top, .dock-bottom { flex:none; max-height:62%; overflow:hidden auto; background:var(--surface) }
+.dock-row { display:flex; flex-wrap:wrap; align-items:stretch; border-bottom:1px solid var(--line) }
+.dock-bottom .dock-row { border-top:1px solid var(--line); border-bottom:0 }
+
+/* A module: a handle, its name, and what it holds. */
+.dock .module, .float-layer .module { min-width:0; padding:0; border:0 }
+.module-head { display:flex; flex:none; align-items:center; gap:1px }
+.module-grip { display:grid; place-items:center; width:16px; min-height:26px; padding:0; border:0; border-radius:4px; background:none; color:var(--dim); cursor:grab; opacity:.5; touch-action:none }
+.module-grip:hover, .module-grip:focus-visible, .module.locked .module-grip { opacity:1 }
+.module-grip:hover { background:var(--hover) }
+.module.locked .module-grip { cursor:pointer }
+.module-title { display:inline-flex; align-items:center; gap:4px; padding:3px 4px; border:0; border-radius:4px; background:none; color:var(--dim); font-size:11px; font-weight:600; letter-spacing:.04em; line-height:1.4; text-transform:uppercase; white-space:nowrap }
+.module-title:hover { background:var(--hover); color:var(--ink) }
+.module-chevron { flex:none; opacity:.65; transition:transform .12s }
+.module.collapsed .module-chevron { transform:rotate(-90deg) }
+.module.collapsed > .module-body { display:none !important }          /* whatever shape the dock gives the body */
+@media(prefers-reduced-motion:reduce) { .module-chevron { transition:none } }
+
+/* What the modules hold keeps its own look, without the frame it had as a fixed toolbar. */
+.module .toolbar { min-height:36px; padding:4px 8px 4px 4px; border:0; background:none; flex-wrap:wrap }
+.module .cell-controls { flex:1 1 auto; padding:4px 8px 4px 4px; border:0; background:none }
+.module .markup-bar { border:0; background:none }
+.module .markup-row { padding:3px 8px 3px 4px }
+.module .markup-bar .kicker { display:none }              /* the module's own name says it */
+.module .markup-measure { border-top:0 }
+.measure-bar { container-type:normal }                    /* it takes the width its tools need */
+.sheet-name { max-width:260px; margin-left:6px; overflow:hidden; color:var(--dim); font-size:12px; text-overflow:ellipsis; white-space:nowrap }
+.sheet-name:empty { display:none }
+.project select { min-width:0 }
+.filter-set > select, .filter-set > input[type=search] { width:100%; margin:4px 0 9px }
+.queuearea { min-height:0 }
+
+/* Along the top or the bottom a module is a strip: handle and name first, then its controls, wrapping when short of room. */
+.dock-row > .module { display:flex; flex:0 1 auto; align-items:flex-start; border-right:1px solid var(--line) }
+.dock-row > .module:last-child { flex:1 1 auto; border-right:0 }
+.dock-row > .module[data-module=markup], .dock-row > .module:has(.markup-second) { flex:1 1 560px }
+.dock-row > .module.collapsed { flex:0 0 auto }
+.dock-row .module-head { min-height:36px; padding:0 2px 0 5px }
+.dock-row .module-body { display:flex; flex:1 1 auto; flex-wrap:wrap; align-items:center; min-width:0 }
+.dock-row .module-body > .markup-bar:not(.measure-bar), .dock-row .measure-bar:has(.markup-second) { flex:1 1 100% }
+.dock-row .project { display:flex; align-items:center; gap:10px; padding:4px 10px 4px 4px }
+.dock-row .project select { width:auto; max-width:250px }
+.dock-row > .module[data-module=filters] .module-body { display:grid; grid-template-columns:auto minmax(200px,1fr); align-items:start; gap:0 18px; padding:6px 10px 8px 4px }
+.dock-row .filter-set { display:grid; grid-template-columns:minmax(170px,230px) minmax(250px,340px); gap:0 16px; align-content:start }
+.dock-row .filter-set > * { grid-column:1 }
+.dock-row .filter-set > .filterhead { grid-column:2; grid-row:1 }
+.dock-row .filter-set > #states { grid-column:2; grid-row:2 / span 3; display:grid; grid-template-columns:1fr 1fr; align-content:start }
+.dock-row .filter-set > .filterai { grid-column:2; grid-row:5 }
+.dock-row .queuearea { max-height:190px; overflow:auto }
+
+/* On the left or the right a module is a panel: its name on a line of its own, its controls below. */
+.dock-left > .module, .dock-right > .module { flex:none; border-bottom:1px solid var(--line) }
+.dock-left > .module:last-child, .dock-right > .module:last-child { display:flex; flex:1 1 auto; flex-direction:column; min-height:0; border-bottom:0 }
+.dock-left .module-head, .dock-right .module-head, .float-layer [data-kind=panel] .module-head { padding:8px 8px 0 5px }
+.dock-left .module-title, .dock-right .module-title, .float-layer [data-kind=panel] .module-title { flex:1; justify-content:space-between }
+.dock-left .module-body, .dock-right .module-body, .float-layer [data-kind=panel] .module-body { padding:4px 13px 12px }
+.dock-left > .module:last-child > .module-body, .dock-right > .module:last-child > .module-body { display:flex; flex:1 1 auto; flex-direction:column; min-height:0; overflow:hidden auto }
+:is(.dock-left,.dock-right) .module-body :is(.toolbar,.cell-controls,.markup-row,.project) { padding-inline:0 }
+:is(.dock-left,.dock-right) .module-body .toolbar select { flex:1 1 100%; min-width:0; max-width:100% }
+:is(.dock-left,.dock-right) .cell-count { margin-left:0 }
+:is(.dock-left,.dock-right,.float-layer) .queuearea { margin:10px -13px 0; padding:11px 13px 0; border-top:1px solid var(--line) }
+:is(.dock-left,.dock-right) > .module:not(:last-child) .queuearea { max-height:32vh; overflow:auto }
+:is(.dock-left,.dock-right) > .module:last-child .queuearea { flex:1 0 auto }
+
+/* A floating module lies over the page and stays wholly in view. */
+.float-layer { position:absolute; inset:0; z-index:6; overflow:hidden; pointer-events:none }
+.float-layer > .module { position:absolute; display:flex; align-items:flex-start; max-width:calc(100% - 8px); border:1px solid var(--line); border-radius:10px; background:var(--surface); box-shadow:var(--shadow); pointer-events:auto }
+.float-layer > .module[data-module=markup], .float-layer > .module:has(.markup-second) { width:min(680px,calc(100% - 8px)) }
+.float-layer > .module[data-kind=panel] { flex-direction:column; align-items:stretch; width:260px; max-height:calc(100% - 8px); background:var(--side) }
+.float-layer [data-kind=bar] .module-head { min-height:36px; padding:0 2px 0 5px }
+.float-layer .module-body { display:flex; flex:1 1 auto; flex-wrap:wrap; align-items:center; min-width:0 }
+.float-layer [data-kind=panel] .module-body { display:block; min-height:0; overflow:hidden auto }
+.float-layer .module-body > .markup-bar:not(.measure-bar), .float-layer .measure-bar:has(.markup-second) { flex:1 1 100% }
+.float-layer .queuearea { max-height:40vh; overflow:auto }
+
+/* While a module is being moved, every dock shows itself, the empty ones as strips along their edge. */
+.app.arranging, .app.arranging * { cursor:grabbing !important; user-select:none }
+.app.arranging .dock { outline:2px dashed color-mix(in srgb,var(--accent) 60%,transparent); outline-offset:-3px }
+.app.arranging .dock.target { background:var(--hover) }
+.app.arranging .dock.vacant { position:absolute; z-index:7; background:color-mix(in srgb,var(--surface) 82%,transparent) }
+.app.arranging .dock-left.vacant, .app.arranging .dock-right.vacant { top:0; bottom:0; width:38px }
+.app.arranging .dock-left.vacant { left:0 }
+.app.arranging .dock-right.vacant { right:0 }
+.app.arranging .dock-top.vacant, .app.arranging .dock-bottom.vacant { left:0; right:0; height:32px }
+.app.arranging .dock-top.vacant { top:0 }
+.app.arranging .dock-bottom.vacant { bottom:0 }
+.module.moving { opacity:.4 }
+.float-layer > .module.moving { opacity:.9; box-shadow:0 16px 44px #0005 }
+.module-ghost { position:fixed; z-index:60; padding:5px 11px; border-radius:8px; background:var(--accent); color:var(--accentText); box-shadow:var(--shadow); font-size:12px; font-weight:650; pointer-events:none; white-space:nowrap }
+.module-ghost.afloat::after { content:" · float here"; font-weight:400 }
+.drop-mark { position:fixed; z-index:59; border-radius:2px; background:var(--accent); pointer-events:none }
+
+/* The inner edge of a side dock is dragged to change its width. */
+.dock-sizer { position:absolute; top:0; bottom:0; z-index:5; width:7px; cursor:col-resize; touch-action:none }
+.dock-sizer[data-size=left] { left:-4px }
+.dock-sizer[data-size=right] { right:-4px }
+.dock-sizer::after { content:""; position:absolute; inset:0 2px; border-radius:2px }
+.dock-sizer:hover::after, .dock-sizer:focus-visible::after, .app.sizing .dock-sizer::after { background:var(--accent) }
+.dock-sizer:focus-visible { outline:0 }
+.app:not(.has-left) .dock-sizer[data-size=left], .app:not(.has-right) .dock-sizer[data-size=right] { display:none }
+.app.sizing, .app.sizing * { cursor:col-resize !important; user-select:none }
+
+/* With a sheet open, the PDF and Sheet modules say what the page heading said. It stays in the page for screen readers. */
+.app.sheet-mode .pagehead { position:absolute; width:1px; height:1px; min-height:0; padding:0; overflow:hidden; border:0; clip-path:inset(50%) }
+
+#layout-button { display:inline-flex; align-items:center; gap:5px }
+#layout-button:not([data-hidden=""])[data-hidden]::after { content:attr(data-hidden); min-width:15px; padding:0 4px; border-radius:8px; background:var(--accent); color:var(--accentText); font-size:10px; font-weight:650; line-height:15px; text-align:center }
+.empty [data-addpdf] { margin-left:8px }
+
+@media(max-width:1020px) { .dock-left { width:min(var(--dock-left,202px),45vw) } }
+@media(max-width:760px) {
+  /* A phone shows the modules in one fixed order. They cannot be moved there, only collapsed or hidden. */
+  .app > .center { display:block }
+  .module-grip, .dock-sizer, .float-layer { display:none }
+  .dock-left, .dock-right { width:auto; overflow:visible; border:0 }
+  .dock-top, .dock-bottom { max-height:none; overflow:visible }
+  .dock-left > .module:last-child { display:block }
+  .dock-left > .module:last-child > .module-body { display:block; overflow:visible }
+  .dock-row > .module, .dock-row > .module:last-child, .dock-row > .module[data-module=markup] { flex:1 1 auto }
+  .module-head { padding-left:6px }
+  .dock-row .module-head { padding-left:6px }
+  #layout-button span { display:none }
+}

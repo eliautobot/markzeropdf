@@ -1,0 +1,8 @@
+anthropic>=2.17,<3
+websockets>=15,<17
+# PyMuPDF is held to the releases the test suite has passed on (1.27.2 and 1.28.x). Raise the ceiling only after
+# python -m unittest discover and the browser tests pass on the newer release.
+PyMuPDF>=1.27.2,<1.29
+openpyxl>=3.1,<4
+PyJWT[crypto]>=2.10.1,<3
+pywin32>=311; sys_platform == "win32"

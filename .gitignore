@@ -1,0 +1,28 @@
+# Review records, uploaded documents and backups never belong in the repository.
+/data/
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+/instance.json
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Build outputs and downloaded build inputs
+/dist/
+/build/
+/packaging/vendor/
+*.zip
+*.exe
+
+# Test tooling and editors
+node_modules/
+/test-results/
+.vscode/
+.idea/
+.claude/
+Thumbs.db
+.DS_Store

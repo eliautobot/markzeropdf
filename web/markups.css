@@ -1,0 +1,163 @@
+/* Markup toolbar, the drawing layers over a sheet, the right-click menu, and the stamp, scale and measurement cards. */
+.markup-bar { border-bottom:1px solid var(--line); background:var(--surface); container-type:inline-size }
+/* The sheet narrows when the assistant or comment cards are open. Keep the tools on one line. */
+@container (max-width:1000px) { .markup-bar [data-act=table] span, .markup-count { display:none } }
+@container (max-width:640px) { .markup-bar .kicker { display:none } .markup-tools { flex-wrap:wrap } }
+.markup-row { display:flex; align-items:center; gap:6px; flex-wrap:wrap; padding:3px 12px; min-height:36px }
+.markup-row[hidden] { display:none }
+/* The settings of the tool or the selection sit at the start of this line, always at the same place, and the guidance
+   takes the room they leave. While markups are being chosen it is cut short before it would need another line, so on a
+   wide window choosing a markup never moves the sheet under the pointer. While a tool is in hand it is shown in full,
+   on a line of its own when it must be. */
+.markup-second { min-height:34px; padding-block:2px 4px; gap:4px 8px }
+.markup-measure { border-top:1px dashed var(--line) }
+.markup-bar .kicker { margin-right:4px }
+.markup-measure .kicker { min-width:46px }
+.markup-tools { display:flex; align-items:center; gap:2px }
+.markup-bar button { display:inline-flex; align-items:center; gap:5px; min-height:28px; padding:4px 6px; border-color:transparent; background:transparent; color:var(--ink) }
+.markup-bar button:hover:not(:disabled) { background:var(--hover) }
+.markup-bar button:disabled { opacity:.35 }
+.markup-bar [data-tool][aria-pressed=true], .markup-bar [data-tool][aria-pressed=true]:hover:not(:disabled) { background:var(--accent); color:var(--accentText) }
+.markup-bar [data-tool].locked { box-shadow:inset 0 -3px 0 #e0a030 }
+.markup-props { display:contents }
+.markup-bar .prop { display:inline-flex; align-items:center; gap:3px; font-size:12px }
+.markup-bar .prop-name { margin-right:2px; color:var(--dim); font-size:11px }
+.markup-bar .prop select { max-width:92px; padding:2px 4px; font-size:12px }
+.markup-bar .prop select[data-set=unit] { max-width:150px }
+.markup-bar .prop select[data-set=comment] { max-width:116px }
+.markup-bar .prop input[type=text] { width:124px; padding:2px 5px; font-size:12px }
+.markup-bar .swatch { width:18px; height:18px; min-height:0; padding:0; border:1px solid #0000004d; border-radius:50%; background:var(--swatch) }
+.markup-bar .swatch:hover:not(:disabled) { background:var(--swatch); transform:scale(1.15) }
+.markup-bar .swatch.none, .markup-bar .swatch.none:hover:not(:disabled) { background:linear-gradient(to top right, #fff 44%, #d33 45%, #d33 55%, #fff 56%) }
+.markup-bar .swatch[aria-pressed=true] { outline:2px solid var(--ink); outline-offset:1px }
+.markup-bar .prop input[type=color] { width:22px; height:22px; padding:0; border:1px solid var(--line); border-radius:4px; background:none; cursor:pointer }
+.markup-bar .prop-toggle { border-color:var(--line); font-size:12px }
+.markup-bar .prop-toggle[aria-pressed=true] { background:var(--hover); font-weight:650 }
+.markup-bar [data-highlighter]:first-child { border-radius:6px 0 0 6px }
+.markup-bar [data-highlighter]:last-child { margin-left:-4px; border-radius:0 6px 6px 0 }
+.markup-bar [data-act=edit-text], .markup-bar [data-act=add-arrow] { border-color:var(--line); font-size:12px }
+.markup-hint { order:1; flex:1 1 0; min-width:0; overflow:hidden; color:var(--dim); font-size:12px; white-space:nowrap }
+/* A few letters of guidance say nothing, so with less room than this it is left out: the width limit is either none or zero. */
+.markup-hint > span { display:block; max-width:calc((100% - 150px) * 9999); overflow:hidden; text-overflow:ellipsis }
+.markup-bar.drawing .markup-hint { flex:0 1 auto; max-width:100% }
+.markup-bar.drawing .markup-hint > span { max-width:none }
+.markup-bar .reading { padding:3px 8px; border-radius:6px; background:var(--hover); font-weight:650; font-variant-numeric:tabular-nums }
+.markup-count { color:var(--dim); font:11px Consolas,monospace }
+.markup-bar .spacer { flex:1 }
+.markup-bar [data-act=table], .markup-bar .scale-chip { border-color:var(--line); font-size:12px }
+.markup-bar .scale-chip { margin-left:8px; font-variant-numeric:tabular-nums }
+/* A sheet with no scale reads inches on the paper, so the way to set one stands out. */
+.markup-bar .scale-chip.unset { border-color:#c98a1b; background:#fff4d6; color:#5a3d00; font-weight:650 }
+.markup-bar .scale-chip.unset:hover:not(:disabled) { background:#ffe9b0 }
+
+/* The bare sheet can be dragged to move around. Drawing tools and pin placement take over the pointer. */
+.sheetpaper { cursor:grab }
+.scroll.panning, .scroll.panning * { cursor:grabbing !important; user-select:none }
+.markup-layer { position:absolute; inset:0; width:100%; height:100%; overflow:hidden; pointer-events:none; outline:none }
+.markup-layer text { font-family:Arial,Helvetica,"Liberation Sans",sans-serif; white-space:pre; pointer-events:none; user-select:none }
+/* A stored picture is drawn the way its pixels lie, on the sheet and in the exported PDF alike. */
+.markup-layer image, .stamp-image img { image-orientation:none }
+.markup-layer g.markup > :not(.hit) { pointer-events:none }
+.markup-over .hit { cursor:pointer }
+.markup-over g.markup.selected .hit { cursor:move; touch-action:none }
+.markup-over.drawing { pointer-events:all; cursor:crosshair; touch-action:none }
+.markup-over.drawing[data-tool=text] { cursor:text }
+.markup-over.drawing[data-tool=stamp], .markup-over.drawing[data-tool=image] { cursor:copy }
+.markup-over.drawing .hit, .markup-over.drawing .pick-handle { pointer-events:none }
+.markup-over g.markup.reshaping, .markup-over g.markup.editing { opacity:.3 }
+.markup-over g.markup.rerouting > [data-part^="tip:"] { display:none }     /* a callout's arrows while they are drawn afresh under the pointer */
+.markup-over g.markup.linked { filter:drop-shadow(0 0 1.5px #1a73e8) drop-shadow(0 0 1.5px #1a73e8) }
+.markup-draft { pointer-events:none }
+.pick-box { fill:none; stroke:#1a73e8; pointer-events:none }
+.pick-handle { fill:#fff; stroke:#1a73e8; pointer-events:all; touch-action:none }
+.pick-handle.ring { fill:none }
+.pick-handle.on { fill:#1a73e8 }                 /* an arrow of a callout that is selected with it */
+.pick-handle.still { pointer-events:none }
+/* A selection box drawn left to right takes what is wholly inside it; right to left, whatever it touches. */
+.band.window { fill:#1a73e81f; stroke:#1a73e8 }
+.band.crossing { fill:#1e9e4a1f; stroke:#1e9e4a }
+/* What a measurement reads while it is being drawn. */
+.markup-layer text.readout { fill:#10233f; stroke:#fff; paint-order:stroke; stroke-linejoin:round; font-weight:700 }
+/* While a comment pin is being placed, the sheet takes the click. */
+.adding .markup-layer, .adding .markup-layer * { pointer-events:none !important }
+.markup-editor { position:absolute; z-index:5; box-sizing:border-box; min-height:0; margin:0; border:1px dashed #1a73e8; border-radius:0; outline:none; resize:none; overflow:hidden; font-family:Arial,Helvetica,"Liberation Sans",sans-serif; line-height:1.2 }
+
+/* A text box linked to a comment carries that comment's pin as a tab on its edge. */
+.markup-tabs { position:absolute; inset:0; pointer-events:none }
+.markup-tabs.moving { visibility:hidden }
+.pin.tab { transform:translate(0,-100%); border-radius:6px 6px 0 0; box-shadow:0 1px 3px #0006 }
+.pin.tab::after { content:none }
+.pin.tab.left { transform:translate(-100%,0); border-radius:6px 0 0 6px }
+.pin.tab.below { transform:none; border-radius:0 0 6px 6px }
+.pin.tab.right { transform:none; border-radius:0 6px 6px 0 }
+.pin.tab.sel { box-shadow:0 0 0 3px #fff }
+
+/* The right-click menu. */
+.markup-menu { position:fixed; z-index:40; display:grid; min-width:204px; padding:5px; border:1px solid var(--line); border-radius:9px; background:var(--surface); box-shadow:var(--shadow) }
+.markup-menu button { display:flex; align-items:center; justify-content:space-between; gap:24px; width:100%; padding:6px 10px; border:0; border-radius:6px; background:none; color:var(--ink); font-size:13px; text-align:left }
+.markup-menu button:hover:not(:disabled), .markup-menu button:focus-visible { background:var(--hover); outline:none }
+.markup-menu button:disabled { opacity:.45 }
+.markup-menu kbd { color:var(--dim); font:11px "Segoe UI",sans-serif }
+.markup-menu hr { width:auto; margin:4px 3px; border:0; border-top:1px solid var(--line) }
+
+.stamp-picker h3 { margin:14px 0 7px; font-size:13px }
+.stamp-picker h3:first-child { margin-top:0 }
+.stamp-grid { display:flex; flex-wrap:wrap; gap:7px }
+.stamp-chip { padding:5px 9px; border:2px solid var(--stamp); border-radius:6px; background:#fff; color:var(--stamp); font-size:11px; font-weight:800; letter-spacing:.3px }
+.stamp-chip:hover { background:#f4f4f2 }
+.stamp-custom { display:flex; align-items:end; gap:8px; margin:12px 0 8px }
+.stamp-custom .field { flex:1; margin:0 }
+.stamp-image { position:relative; display:inline-flex }
+.stamp-image > button:first-child { display:grid; gap:3px; justify-items:center; width:108px; padding:7px; background:repeating-conic-gradient(#ececec 0% 25%, #fff 0% 50%) 50%/14px 14px }
+.stamp-image img { max-width:92px; max-height:60px; object-fit:contain }
+.stamp-image small { max-width:94px; overflow:hidden; color:#333; text-overflow:ellipsis; white-space:nowrap }
+.stamp-remove { position:absolute; top:-7px; right:-7px; width:21px; height:21px; padding:0; border-radius:50%; font-size:14px; line-height:1 }
+.pick-file { display:inline-flex; align-items:center; position:relative; margin-top:10px; padding:6px 11px; border:1px solid var(--line); border-radius:8px; font-size:13px; font-weight:550; cursor:pointer }
+.pick-file:hover { background:var(--hover) }
+.pick-file:focus-within { outline:2px solid var(--ink); outline-offset:2px }
+.pick-file input { position:absolute; width:1px; height:1px; clip-path:inset(50%) }
+.markup-export p { margin-bottom:10px; line-height:1.5 }
+.markup-export .ai { display:flex; margin:9px 0 }
+a.button { display:inline-block; padding:7px 14px; border:1px solid var(--line); border-radius:8px; text-decoration:none }
+a.button.primary, a.button.primary:hover { border-color:var(--accent); background:var(--accent); color:var(--accentText); font-weight:650 }
+
+/* The sheet scale and calibration cards. */
+.scale-form .scale-now { margin:0 0 10px; line-height:1.5 }
+.scale-form fieldset { min-width:0; margin:10px 0; padding:6px 12px 8px; border:1px solid var(--line); border-radius:8px }
+.scale-form legend { padding:0 5px; color:var(--dim); font-size:12px; font-weight:600 }
+.scale-form .way { display:flex; align-items:center; flex-wrap:wrap; gap:6px; margin:7px 0; font-size:13px; cursor:pointer }
+.scale-form .way input[type=radio] { margin:0; accent-color:var(--accent) }
+.scale-form .pair { display:inline-flex; align-items:center; flex-wrap:wrap; gap:5px }
+.scale-form .pair input, .scale-form .way input[name=pages] { width:84px; padding:3px 6px; font-size:13px }
+.scale-form .way input[name=pages] { width:150px }
+.scale-form select { padding:3px 5px; font-size:13px }
+.scale-form .field .pair { display:flex; margin-top:5px }
+.scale-form .field .pair input { display:inline-block; width:140px; margin:0 }
+.scale-form .field .pair select { display:inline-block; width:auto; margin:0 }
+.scale-form .scale-pick { display:flex; align-items:center; gap:10px; margin:10px 0 }
+.scale-form .scale-pick button { flex:none }
+.scale-form .scale-pick span { color:var(--dim); font-size:12px; line-height:1.4 }
+.scale-form .ai { display:flex; margin:12px 0 4px; font-size:13px }
+.scale-form .stretch input { width:140px }
+.scale-form .stretch small { display:block; margin-top:4px }
+.scale-form .stretch[hidden] { display:none }
+.scale-form .actions { margin-top:12px }
+
+/* The table of measurements needs more room than other cards. */
+dialog:has(.measure-table) { width:min(900px,calc(100vw - 26px)); max-width:none }
+.measure-table .actions { margin:0 0 10px }
+.measure-table .actions label { display:inline-flex; align-items:center; gap:6px; font-size:13px }
+.measure-table .spacer { flex:1 }
+.measure-body { max-height:62dvh; overflow:auto }
+.measure-body table { width:100%; border-collapse:collapse; font-size:13px }
+.measure-body th, .measure-body td { padding:6px 8px; border-bottom:1px solid var(--line); text-align:left; vertical-align:top }
+.measure-body th { position:sticky; top:0; background:var(--surface); color:var(--dim); font-size:11px; font-weight:600 }
+.measure-body .num { text-align:right; font-variant-numeric:tabular-nums; white-space:nowrap }
+.measure-body h3 { margin:18px 0 6px; font-size:13px }
+.measure-body .jump { padding:1px 4px; border:0; background:none; color:var(--blue,#2369b5); font-size:13px; text-align:left; text-decoration:underline }
+.measure-body .jump:hover { background:var(--hover) }
+.measure-body p { margin:10px 0 0 }
+@media(max-width:760px) {
+  .markup-row { padding:3px 7px; gap:4px }
+  .markup-bar .kicker, .markup-count { display:none }
+}

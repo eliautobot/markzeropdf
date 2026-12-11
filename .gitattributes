@@ -1,0 +1,12 @@
+* text=auto eol=lf
+# Windows runs this launcher, and it only reads command files reliably with Windows line endings.
+*.cmd text eol=crlf
+*.pdf binary
+*.png binary
+*.ico binary
+*.wasm binary
+*.pfb binary
+*.ttf binary
+*.bcmap binary
+*.icc binary
+web/vendor/** -text

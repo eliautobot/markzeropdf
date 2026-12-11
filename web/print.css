@@ -1,0 +1,39 @@
+/* The Print dialog: the sheet as it prints on the left, the printer and the settings on the right. The buttons stay in
+   sight at the bottom, and what does not fit scrolls above them. */
+.print-dialog{width:min(980px,96vw);max-width:96vw;max-height:94vh;overflow:hidden}
+.print-dialog[open]{display:flex;flex-direction:column}
+.print-form{display:flex;flex-direction:column;flex:1 1 auto;min-height:0;padding:12px 16px}
+.print-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(300px,360px);gap:18px;flex:1 1 auto;min-height:0;overflow:auto}
+.print-look{display:flex;flex-direction:column;gap:8px;min-width:0;min-height:0}
+.print-name{font-weight:650;overflow-wrap:anywhere}
+.print-sheet{position:relative;flex:1;min-height:300px;background:var(--paperbg);border:1px solid var(--line);border-radius:6px;display:flex;align-items:center;justify-content:center;padding:14px}
+.print-frame{position:relative;display:inline-block;max-width:100%;line-height:0}
+.print-frame img{display:block;max-width:100%;max-height:min(52vh,520px);background:#fff;box-shadow:0 2px 8px #182d4c40}
+.print-area{position:absolute;border:1px dashed #8d99aa;pointer-events:none}
+.print-wait{position:absolute;color:var(--dim);font-size:12px}
+.print-paper,.print-at{font-size:12px;color:var(--dim)}
+.print-nav{display:flex;align-items:center;gap:8px;justify-content:center}
+.print-nav button{padding:2px 11px;font-size:16px;line-height:1.2}
+.print-settings{display:flex;flex-direction:column;gap:8px;min-width:0}
+.print-settings fieldset{border:1px solid var(--line);border-radius:7px;padding:2px 10px 8px;margin:0;display:flex;flex-direction:column;gap:5px;min-width:0}
+.print-settings legend{font-size:11px;font-weight:650;color:var(--dim);text-transform:uppercase;letter-spacing:.5px;padding:0 4px}
+.print-settings .field,.print-label{display:grid;grid-template-columns:86px minmax(0,1fr);align-items:center;column-gap:8px;margin:0;font-size:12px;font-weight:600}
+.print-label{display:block;width:86px;flex:none}
+.print-settings .field input,.print-settings .field select{margin-top:0;padding:5px 7px}
+.print-settings :disabled{opacity:.5}
+.print-row{display:flex;gap:6px 12px;align-items:center;flex-wrap:wrap}
+.print-row .grow{flex:1;min-width:0}
+.print-small input{width:64px}
+.print-settings .print-xy{grid-template-columns:auto auto;column-gap:5px}
+.print-xy input{width:58px}
+.print-unit{display:flex;align-items:center;gap:4px;font-weight:400}
+.print-pages label{display:flex;align-items:center;gap:6px;font-size:13px}
+.print-range input[name=range]{flex:1;min-width:0;padding:4px 6px}
+.print-status{font-size:12px;color:var(--dim)}
+.print-status.print-warn{color:var(--red)}
+.print-actions{display:flex;gap:6px;align-items:center;margin:12px 0 0;flex:none}
+.print-actions .spacer{flex:1}
+.print-progress{display:flex;align-items:center;gap:10px;margin-top:10px;font-size:13px;flex:none}
+.print-progress progress{flex:1;accent-color:var(--accent)}
+.print-form>.form-error{flex:none;margin:8px 0 0}
+@media (max-width:760px){.print-body{grid-template-columns:1fr}.print-look{min-height:auto}.print-sheet{flex:none;min-height:200px}.print-frame img{max-height:38vh}}
