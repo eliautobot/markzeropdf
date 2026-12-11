@@ -362,7 +362,7 @@ class Handler(BaseHTTPRequestHandler):
                 body='<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><link rel="stylesheet" href="/style.css"><main class="auth-result"><h1>MarkZeroPDF</h1><p>'+html.escape(message)+'</p><a href="/">Return to MarkZeroPDF</a></main>'
                 return self.reply(body.encode(),"text/html; charset=utf-8")
             if parts==["openapi.json"]:return self.reply(openapi())
-            if parts==["guide"]:return self.reply((HOME/"README.md").read_bytes(),"text/plain; charset=utf-8")
+            if parts==["guide"]:return self.reply((HOME/("GUIDE.md" if (HOME/"GUIDE.md").is_file() else "README.md")).read_bytes(),"text/plain; charset=utf-8")
             if parts==["identity"]:return self.reply({"name":getpass.getuser(),"file_limit":FILE_LIMIT})
             if len(parts)==3 and parts[0]=="file":
                 s=store.execute("source_get",dict(review=parts[1],id=parts[2]))

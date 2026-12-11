@@ -4,7 +4,7 @@
 
 MarkZeroPDF is a single-user program. Its service listens on `127.0.0.1` only, so other computers cannot reach it,
 and it has no login of its own. Do not put it behind a public address or a reverse proxy without adding your own
-authentication in front of it. To reach it from another machine, use an SSH tunnel as the README describes.
+authentication in front of it. To reach it from another machine, use an SSH tunnel as [GUIDE.md](GUIDE.md) describes.
 
 ## What it protects
 

@@ -147,7 +147,7 @@ class SetupCase(unittest.TestCase):
             names = archive.namelist()
             self.assertIsNone(archive.testzip())
             everything = b"".join(archive.read(n) for n in names if n.endswith((".py", ".md", ".txt", ".cmd", ".json")))
-        for needed in ("qc.py", "store.py", "markups.py", "markup_draw.py", "markup_pdf.py", "distribution.py", "requirements.txt", "README.md",
+        for needed in ("qc.py", "store.py", "markups.py", "markup_draw.py", "markup_pdf.py", "distribution.py", "requirements.txt", "README.md", "GUIDE.md",
                        "LICENSE", "THIRD_PARTY_NOTICES.md", "claude_models.py", "elevenlabs_voice.py", "decisions.py", "Start MarkZeroPDF.cmd", "web/index.html", "web/markups.js", "web/markups.css", "web/vendor/pdf.min.mjs"):
             self.assertIn("MarkZeroPDF/" + needed, names)
         starters = (".cmd", ".bat", ".exe", ".ps1", ".vbs", ".lnk")

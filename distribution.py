@@ -28,7 +28,7 @@ ADDONS = [("anthropic", "anthropic", "Claude models"), ("websockets", "websocket
 # The same add-ons by their package name, for tools that bundle the program with its packages.
 OPTIONAL = {package.lower() for _, package, _ in ADDONS}
 # The license and the third-party notices travel with every copy, as those licenses require.
-PROGRAM = ("*.py", "requirements.txt", "README.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "Start MarkZeroPDF.cmd")
+PROGRAM = ("*.py", "requirements.txt", "README.md", "GUIDE.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "Start MarkZeroPDF.cmd")
 EXISTS = "A file with that name already exists. Remove it or choose another name:\n  "
 
 
