@@ -88,6 +88,9 @@ export function updatesUI({api, esc, modal, flash}) {
       'Your projects, documents and settings stay as they are.</p>' +
       '<div class="update-notes">' + notes(d.notes) + '</div>' +
       (d.canUpdate ? '' : '<p class="update-manual">' + esc(d.manual || '') + '</p>') +
+      (d.canUpdate && d.kind === 'android' ? '<p class="update-manual">' + (d.installAllowed === false
+        ? 'Android asks once whether MarkZeroPDF may install its updates: turn on <b>Allow from this source</b>, then come back. '
+        : '') + 'Android then asks you to confirm the update. When it is installed, tap <b>Open</b> to start the new version.</p>' : '') +
       '<div class="update-progress" hidden><div class="update-bar"><span></span></div><p class="update-step" role="status"></p></div>' +
       '<p class="err" id="update-error" role="alert"></p>' +
       '<div class="actions">' + (d.canUpdate ? '<button class="primary" id="update-start">Download and install</button>' : '') +
@@ -96,7 +99,7 @@ export function updatesUI({api, esc, modal, flash}) {
     document.getElementById('update-later').onclick = () => document.getElementById('modal').close();
     const go = document.getElementById('update-start');
     if (go) go.onclick = () => run(go);
-    if (['downloading', 'verifying', 'ready', 'installing'].includes(d.job?.state)) run(go);
+    if (['downloading', 'verifying', 'ready', 'installing'].includes(d.job?.state) && !d.job?.returned) run(go);
   }
 
   async function run(button) {
@@ -109,13 +112,26 @@ export function updatesUI({api, esc, modal, flash}) {
     progress.hidden = false; error.textContent = '';
     try {
       let job = last?.job?.state && last.job.state !== 'idle' && last.job.state !== 'error' ? last.job : await api('update_download');
+      if (job.state === 'ready' && job.returned) job = await api('update_install');
       for (;;) {
         if (job.state === 'downloading') {
           const share = job.total ? job.received / job.total : 0;
           bar.style.width = Math.round(share * 100) + '%';
           say('Downloading… ' + megabytes(job.received || 0) + ' of ' + megabytes(job.total || 0));
         } else if (job.state === 'verifying') { bar.style.width = '100%'; say('Checking the download…'); }
+        else if (job.state === 'ready' && job.returned) {
+          // The Android app: Android's installer was closed without updating. The download is kept for the next try.
+          bar.style.width = '100%'; say(''); error.textContent = job.note || 'The update was not installed.';
+          if (button) { button.disabled = false; button.textContent = 'Install'; }
+          return;
+        }
         else if (job.state === 'ready') { bar.style.width = '100%'; say('Installing…'); job = await api('update_install'); continue; }
+        else if (job.state === 'restarting' && job.kind === 'android') {
+          say('Android is showing the update. Confirm it there; when it is installed, tap Open to start version ' + job.version + '.');
+          await sleep(1500);
+          job = (await api('update_status')).job;
+          continue;
+        }
         else if (job.state === 'restarting') {
           say(job.kind === 'setup' ? 'Installing version ' + job.version + '. MarkZeroPDF closes and opens again by itself in a few seconds.'
                                    : 'Version ' + job.version + ' is in place. Restarting MarkZeroPDF…');

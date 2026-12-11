@@ -1,0 +1,27 @@
+# The exact Python packages of the Android app. requirements.txt says what MarkZeroPDF needs; this file holds the
+# Android build to the versions that were tested on Android (Python 3.13). Raise one only together with a new smoke run.
+# pymupdf, jiter and pydantic-core come from the wheels built by build_wheels.sh; cryptography and cffi from Chaquopy.
+pymupdf==1.28.2
+openpyxl==3.1.5
+et-xmlfile==2.0.0
+PyJWT==2.15.1
+cryptography==42.0.8
+cffi==1.17.1
+pycparser==3.12
+websockets==16.1.1
+anthropic==2.20.0
+pydantic==2.14.4
+pydantic-core==2.50.5
+jiter==0.19.0
+annotated-types==0.8.0
+anyio==4.16.0
+docstring-parser==0.18.0
+h11==0.16.0
+httpcore2==2.18.1
+httpx2==2.18.1
+idna==3.22
+opentelemetry-api==1.46.1
+sniffio==1.3.1
+truststore==0.10.5
+typing-extensions==4.16.0
+typing-inspection==0.4.5

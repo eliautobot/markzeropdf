@@ -1,0 +1,10 @@
+// The Android app of MarkZeroPDF. Build it with packaging/build_android.py (see packaging/README.md, "Android").
+pluginManagement {
+    repositories { google(); mavenCentral(); gradlePluginPortal() }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories { google(); mavenCentral() }
+}
+rootProject.name = "MarkZeroPDF"
+include ':app'

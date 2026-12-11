@@ -1,0 +1,122 @@
+// The MarkZeroPDF Android app: a WebView around MarkZeroPDF's own service, run by Chaquopy's Python 3.13 in the app.
+//
+// Inputs from outside this folder, all read at build time:
+//   ../../qc.py, web/ and the program files  -> packed by ../../packaging/android/make_bundle.py into assets/markzero.zip
+//   ../../requirements.txt                    -> the Python packages, held to ../../packaging/android/constraints.txt
+//   wheels Android has nowhere else           -> MARKZERO_ANDROID_CACHE/wheels/<abi> (packaging/android/build_wheels.sh)
+// Properties (-P...) or environment variables:
+//   markzeroBuildPython / MARKZERO_BUILD_PYTHON   a Python 3.13 for compiling (default: python3.13 on PATH)
+//   markzeroVersion                               build as another version than qc.py says (test builds only)
+//   markzeroKeystore / MARKZERO_KEYSTORE          the release keystore; markzeroKeystorePasswordFile /
+//                                                 MARKZERO_KEYSTORE_PASSWORD_FILE holds its password (alias markzeropdf)
+plugins {
+    id 'com.android.application'
+    id 'com.chaquo.python'
+}
+
+def repo = file("${rootDir}/..").canonicalPath
+def setting = { String prop, String env, def fallback = null ->
+    def value = project.findProperty(prop) ?: System.getenv(env)
+    return value ? value.toString() : fallback
+}
+def cache = setting('markzeroAndroidCache', 'MARKZERO_ANDROID_CACHE', "${System.getProperty('user.home')}/.cache/markzeropdf-android")
+def wheels = "${cache}/wheels"
+def buildPython = setting('markzeroBuildPython', 'MARKZERO_BUILD_PYTHON', null)
+
+// The version is qc.py's VERSION line: x.y.z, and the version code x*1000000 + y*1000 + z.
+def qcVersion = (new File(repo, 'qc.py').text =~ /(?m)^VERSION="(\d+)\.(\d+)\.(\d+)"\s*$/)
+if (!qcVersion.find()) throw new GradleException('qc.py has no VERSION="x.y.z" line')
+def versionText = setting('markzeroVersion', 'MARKZERO_VERSION_OVERRIDE', "${qcVersion.group(1)}.${qcVersion.group(2)}.${qcVersion.group(3)}")
+def parts = versionText.tokenize('.').collect { it as int }
+if (parts.size() != 3) throw new GradleException("markzeroVersion must be x.y.z, not ${versionText}")
+def code = parts[0] * 1000000 + parts[1] * 1000 + parts[2]
+
+def keystore = setting('markzeroKeystore', 'MARKZERO_KEYSTORE', null)
+def keystorePasswordFile = setting('markzeroKeystorePasswordFile', 'MARKZERO_KEYSTORE_PASSWORD_FILE', null)
+
+android {
+    namespace 'com.markzeropdf.app'
+    compileSdk 35
+    defaultConfig {
+        applicationId 'com.markzeropdf.app'
+        minSdk 24
+        targetSdk 35
+        versionCode code
+        versionName versionText
+        setProperty('archivesBaseName', "MarkZeroPDF-${versionText}")
+    }
+    flavorDimensions += 'abi'
+    productFlavors {
+        // arm64-v8a is the release: phones and tablets. x86_64 is for the emulator.
+        arm64 { dimension 'abi'; ndk { abiFilters 'arm64-v8a' } }
+        x86_64 { dimension 'abi'; ndk { abiFilters 'x86_64' } }
+    }
+    signingConfigs {
+        if (keystore) {
+            release {
+                storeFile file(keystore)
+                storePassword new File(keystorePasswordFile ?: "${keystore}.password").text.trim()
+                keyAlias 'markzeropdf'
+                keyPassword new File(keystorePasswordFile ?: "${keystore}.password").text.trim()
+                enableV1Signing true
+                enableV2Signing true
+                enableV3Signing true
+            }
+        }
+    }
+    buildTypes {
+        release {
+            minifyEnabled false
+            signingConfig keystore ? signingConfigs.release : null
+        }
+        debug {
+            // Debug builds can be inspected with Chrome's DevTools (WebView debugging); release builds cannot.
+            applicationIdSuffix ''
+        }
+    }
+    buildFeatures { buildConfig true }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+    packaging {
+        // Native libraries stay uncompressed and page-aligned in the APK (16 KB pages; zipalign -P 16).
+        jniLibs { useLegacyPackaging false }
+    }
+    sourceSets {
+        main { assets.srcDirs += "${buildDir}/generated/markzero/assets" }
+    }
+    lint { abortOnError false; checkReleaseBuilds false }
+}
+
+// MarkZeroPDF's program, taken from this repository at build time (not a copy that could drift).
+def bundleDir = file("${buildDir}/generated/markzero/assets")
+def bundleTask = tasks.register('markzeroBundle', Exec) {
+    description = 'Packs qc.py, the program files and web/ (with PDF.js legacy) into assets/markzero.zip'
+    inputs.files(fileTree(repo) { include '*.py', 'requirements.txt', '*.md', 'LICENSE', 'web/**'; exclude 'test_*' })
+    inputs.property('version', versionText)
+    inputs.file(new File(repo, 'packaging/android/make_bundle.py'))
+    inputs.file(new File(repo, 'packaging/android/pins.sh'))
+    outputs.dir(bundleDir)
+    def python = buildPython ?: 'python3.13'
+    def args = [python, '-I', new File(repo, 'packaging/android/make_bundle.py').path, new File(bundleDir, 'markzero.zip').path,
+                '--repo', repo, '--cache', cache]
+    if (versionText != "${qcVersion.group(1)}.${qcVersion.group(2)}.${qcVersion.group(3)}") args += ['--version', versionText]
+    commandLine args
+}
+tasks.named('preBuild') { dependsOn bundleTask }
+
+chaquopy {
+    defaultConfig {
+        version = '3.13'
+        if (buildPython) { buildPython(buildPython) }
+        pip {
+            options '--find-links', "${wheels}/arm64-v8a"
+            options '--find-links', "${wheels}/x86_64"
+            options '-c', new File(repo, 'packaging/android/constraints.txt').path
+            install '-r', new File(repo, 'requirements.txt').path
+        }
+        // Debug information and tests of the packages are not needed in the app.
+        pyc { stdlib true; pip true; src true }
+    }
+}

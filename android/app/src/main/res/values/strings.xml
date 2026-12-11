@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">MarkZeroPDF</string>
+    <string name="starting">Starting MarkZeroPDF…</string>
+    <string name="start_failed">MarkZeroPDF could not start.</string>
+    <string name="try_again">Try again</string>
+    <string name="save_title">%1$s</string>
+    <string name="save_to_device">Save to this device…</string>
+    <string name="share">Share…</string>
+    <string name="open_with">Open in another app…</string>
+    <string name="cancel">Cancel</string>
+    <string name="saved">Saved %1$s</string>
+    <string name="not_saved">%1$s was not saved.</string>
+    <string name="no_app">No app on this device can do that.</string>
+    <string name="opening">Opening %1$s…</string>
+    <string name="open_failed">%1$s could not be opened: %2$s</string>
+    <string name="mic_denied">MarkZeroPDF may not use the microphone. Allow it in Android\'s settings for MarkZeroPDF to talk to the assistant.</string>
+    <string name="install_permission_title">Allow updates</string>
+    <string name="install_permission_text">Android asks once whether MarkZeroPDF may install its own updates. On the next screen, turn on \"Allow from this source\", then come back. Android then shows the update and asks you to confirm.</string>
+    <string name="install_permission_go">Open settings</string>
+    <string name="install_not_allowed">The update was not installed: MarkZeroPDF is not allowed to install apps. Turn on \"Install unknown apps\" for MarkZeroPDF in Android\'s settings and tap Update now again.</string>
+    <string name="install_failed">Android\'s installer could not be opened: %1$s</string>
+</resources>

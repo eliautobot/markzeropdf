@@ -26,3 +26,14 @@ node_modules/
 .claude/
 Thumbs.db
 .DS_Store
+
+# Android build outputs (the Gradle project is android/; wheels and downloads live in MARKZERO_ANDROID_CACHE)
+/android/.gradle/
+/android/build/
+/android/app/build/
+/android/local.properties
+/android/.idea/
+*.apk
+*.aab
+*.keystore
+*.jks

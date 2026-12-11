@@ -63,8 +63,10 @@ export async function chooseFile(suggestedName, id) {
   try { return await window.showSaveFilePicker({suggestedName, types: PDF_TYPES, id}); }
   catch (e) { if (e.name === 'AbortError') return null; throw e; }
 }
-/** Hand bytes to the browser's download folder, where a browser without a file chooser for pages saves them. */
+/** Hand bytes to the browser's download folder, where a browser without a file chooser for pages saves them.
+    In the Android app the app asks where (Android's Save screen, or the share sheet); it resolves with how that ended. */
 export function download(bytes, name) {
+  if (window.markzeroHost) return window.markzeroHost.save(new Blob([bytes], {type: 'application/pdf'}), name);
   const url = URL.createObjectURL(new Blob([bytes], {type: 'application/pdf'}));
   const link = Object.assign(document.createElement('a'), {href: url, download: name});
   document.body.append(link); link.click(); link.remove();
@@ -115,9 +117,14 @@ export function pdfSaver(host) {
     if (!canChooseFiles()) {
       // No file chooser for pages in this browser: the copy goes to the download folder.
       const bytes = await fetchPdf(url(where));
-      download(bytes, where.name);
+      const outcome = await download(bytes, where.name);
+      if (outcome && outcome !== 'saved') {
+        // The Android app: shared, opened elsewhere, or not saved at all. Only a saved file counts as saved.
+        host.flash(outcome === 'cancelled' ? where.name + ' was not saved.' : outcome === 'failed' ? where.name + ' could not be saved.' : where.name + ' was handed to another app.');
+        return;
+      }
       await host.api('pdf_saved', {review: where.review, id: where.doc, sha256: await digest(bytes), name: where.name});
-      host.flash(where.name + ' was saved to the download folder.');
+      host.flash(outcome === 'saved' ? 'Saved ' + where.name : where.name + ' was saved to the download folder.');
       return;
     }
     const handle = await chooseFile(where.name, 'markzeropdf-save');

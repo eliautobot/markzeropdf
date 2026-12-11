@@ -12,6 +12,7 @@ import {docTools} from './doc-tools.js';
 import {pdfSaver} from './save-pdf.js';
 import {printDialog} from './print-dialog.js';
 import {updatesUI} from './updates.js';
+import './android.js';
 GlobalWorkerOptions.workerSrc='/vendor/pdf.worker.min.mjs';
 const $=id=>document.getElementById(id);
 const esc=value=>String(value??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));

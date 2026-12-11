@@ -1,0 +1,5 @@
+// Exact plugin versions; the Gradle version is fixed by the wrapper (gradle/wrapper/gradle-wrapper.properties).
+plugins {
+    id 'com.android.application' version '8.13.0' apply false
+    id 'com.chaquo.python' version '17.2.0' apply false
+}

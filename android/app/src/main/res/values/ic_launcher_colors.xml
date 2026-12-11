@@ -1,0 +1,5 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Made by packaging/android/make_icons.py: the black of the logo. -->
+<resources>
+    <color name="ic_launcher_background">#010103</color>
+</resources>
