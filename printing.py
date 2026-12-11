@@ -9,7 +9,8 @@ markups then become part of each page, so that every printer prints them. Next e
 the printer's paper: fitted to the area the printer can print, at its own size or at a scale, centred or placed.
 Last the sheets go to the printer: on Windows as pictures at the printer's resolution through the Windows print
 system, elsewhere as a PDF to the CUPS print system (lp). Copies, collating and the reverse order are made here, so
-every printer prints them the same way.
+every printer prints them the same way. In the Android app the sheets go as one PDF to Android's print dialog, where
+the person picks the printer (host_printer).
 """
 import base64
 import ctypes
@@ -652,6 +653,61 @@ class CupsPrinters:
                 job.sheet_sent()
 
 
+# Set by an app that prints through its platform's own print dialog (the Android app): an object with name (how the
+# printer is listed), paper (the paper to start with, a key of PAPERS) and print(path, title, paper, landscape), which
+# hands over a finished PDF of the sheets. The dialog it opens chooses the printer; printing goes on there.
+host_printer = None
+KEEP_HANDED = 24 * 3600     # PDFs handed to the platform's print dialog stay this long: it reads them while it prints
+
+
+class HostPrinters:
+    """The print dialog of the app around MarkZeroPDF, as one printer. Every paper of PAPERS can be chosen."""
+    def __init__(self, host):
+        self.host = host
+
+    def printers(self):
+        return [dict(name=self.host.name, default=True, status="Ready", ready=True, location="", to_file=False,
+                     comment="The printer is chosen in the next step, in the system's print dialog.")]
+
+    def default(self):
+        return self.host.name
+
+    def papers(self, name):
+        if name != self.host.name:
+            raise Problem(f"There is no printer {name} on this device.", 404)
+        paper = getattr(self.host, "paper", "Letter")
+        return dict(printer=name, papers=[dict(p) for p in PLAIN["papers"]], paper=paper if paper in PAPERS else "Letter", orientation="portrait")
+
+    def sheet(self, name, paper, landscape):
+        return _plain_sheet(paper, landscape)
+
+    def send(self, name, title, sheets, job):
+        fitz = _fitz()
+        folder = store.DATA / "print"
+        folder.mkdir(parents=True, exist_ok=True)
+        for old in folder.glob("PJ-*.pdf"):
+            try:
+                if time.time() - old.stat().st_mtime > KEEP_HANDED:
+                    old.unlink()
+            except OSError:
+                pass
+        path = folder / (job.id + ".pdf")
+        with store.PDF_LOCK:
+            out = fitz.open()
+            try:
+                for page, _, _ in sheets:
+                    if job.cancelled():
+                        return
+                    out.insert_pdf(page.parent, from_page=page.number, to_page=page.number)
+                out.save(path, garbage=1, deflate=True)
+            finally:
+                out.close()
+        _, paper, landscape = sheets[0]
+        self.host.print(str(path), title, str(paper), bool(landscape))
+        for _ in sheets:
+            job.sheet_sent()
+
+
 _SYSTEM = None
 _SYSTEM_LOCK = threading.Lock()
 
@@ -659,6 +715,8 @@ _SYSTEM_LOCK = threading.Lock()
 def system():
     """The print system of this computer."""
     global _SYSTEM
+    if host_printer is not None:
+        return HostPrinters(host_printer)
     with _SYSTEM_LOCK:
         if _SYSTEM is None:
             if sys.platform == "win32":

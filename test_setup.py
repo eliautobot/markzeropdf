@@ -340,6 +340,26 @@ class SetupCase(unittest.TestCase):
         self.assertEqual(failed["state"], "failed"); self.assertIn("no route to host", failed["message"]); self.assertIn("try again", failed["message"])
         self.assertTrue(install_speech.PRIVATE <= {"voice_install", "voice_install_status"}); self.assertFalse(install_speech.PRIVATE & set(qc.OPS))
 
+    def test_the_android_app_offers_speech_services_instead_of_speech_on_the_device(self):
+        engine = self.root / "speech"; engine.mkdir()
+        for name in ("whisper-cli.exe", install_speech.MODEL, install_speech.VAD): (engine / name).write_bytes(b"")
+        with patch.object(dictation, "location", return_value=engine):
+            self.assertTrue(dictation.supported()); self.assertTrue(dictation.installed())
+            with patch.dict(os.environ, {store.PLATFORM_ENV: "android"}), patch.object(install_speech, "install", side_effect=AssertionError("no download")):
+                self.assertFalse(dictation.supported()); self.assertFalse(dictation.installed(), "a Windows engine is no engine here")
+                with self.assertRaises(Problem) as refused:
+                    dictation.transcribe({"audio": ""})
+                self.assertEqual(refused.exception.status, 424); self.assertIn("not available in the Android app", str(refused.exception))
+                self.assertIn("OpenAI, ElevenLabs", str(refused.exception))
+                job = install_speech.operation("voice_install")
+                self.assertEqual(job["state"], "failed"); self.assertIn("Android app", job["message"])
+                info = openai_voice.with_readiness({"selection": {}})
+                self.assertEqual((info["local_supported"], info["selection"]["local_ready"], info["selection"]["local_supported"]), (False, False, False))
+                self.assertIn("Connections, Voice", info["local_note"])
+                self.assertIn("Install a version of the app", distribution.how_to_get("anthropic"), "no pip advice on a phone")
+            info = openai_voice.with_readiness({"selection": {}})
+            self.assertNotIn("local_supported", info); self.assertTrue(info["selection"]["local_ready"])
+
 
 if __name__ == "__main__":
     unittest.main()

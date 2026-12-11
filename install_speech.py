@@ -103,6 +103,9 @@ def status():
 
 def start():
     """Begin installing in the background and say how it stands. A second request joins the one already running."""
+    import dictation
+    if not dictation.supported():
+        return dict(state="failed",message=dictation.UNSUPPORTED)
     with JOB_LOCK:
         if JOB["state"]=="running":return dict(JOB)
         JOB.update(state="running",message="Starting the download…")

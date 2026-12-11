@@ -397,7 +397,7 @@ export function voiceControl({button,canvas,mode,sendAfter,stopPlayback,compose,
     try{
       if(!navigator.mediaDevices?.getUserMedia||!window.AudioWorkletNode)throw Error('Microphone capture is unavailable in this browser.');
       const selection=route();r.path=pathFor(selection,'stt');preview.pause();
-      if(r.path.route==='local'&&selection.local_ready===false)throw Error('Speech recognition is not set up on this computer. Open Connections, then Voice, to install it or to choose another speech service.');
+      if(r.path.route==='local'&&selection.local_ready===false)throw Error(selection.local_note||'Speech recognition is not set up on this computer. Open Connections, then Voice, to install it or to choose another speech service.');
       r.audio=new AudioContext();r.rate=r.audio.sampleRate;r.recording=new Recording(r.rate);
       await Promise.all([r.audio.resume(),r.audio.audioWorklet.addModule('/recorder.js')]);if(n!==epoch)return;
       const input={channelCount:{ideal:1},echoCancellation:true,noiseSuppression:true};

@@ -25,8 +25,11 @@ export function voiceSettings(host,api,onChange){
   const installer=form.querySelector('[data-install]'),installNote=installer.querySelector('small'),installButton=installer.querySelector('button');
   let installing=false;
   function readiness(){
-    const missing=selected.selection.stt==='local'&&selected.selection.local_ready===false;
-    form.querySelector('[data-default]').textContent=(selected.has_openai_key?'Automatic uses OpenAI audio, through the audio key saved with your ChatGPT sign-in.':'Automatic uses this computer: Whisper for listening and a device voice for reading aloud.')+
+    // The Android app cannot recognise speech on the device: the service says so, and only the services are offered.
+    const unsupported=selected.local_supported===false;
+    const missing=!unsupported&&selected.selection.stt==='local'&&selected.selection.local_ready===false;
+    form.querySelector('[data-default]').textContent=unsupported?(selected.has_openai_key?'Automatic uses OpenAI audio, through the audio key saved with your ChatGPT sign-in. ':'')+(selected.local_note||''):
+      (selected.has_openai_key?'Automatic uses OpenAI audio, through the audio key saved with your ChatGPT sign-in.':'Automatic uses this computer: Whisper for listening and a device voice for reading aloud.')+
       (missing?' Speech recognition is not installed on this computer yet. Install it with the button below, or choose another speech-to-text service.':'');
     installer.hidden=!missing;
     if(!installing)installNote.textContent=missing?'A one-time download of about 250 MB from GitHub and Hugging Face. Your speech then stays on this computer.':''
@@ -63,7 +66,7 @@ export function voiceSettings(host,api,onChange){
       box.dataset.side=side;box.innerHTML='<legend></legend><label class="field">Service<select name="kind"></select></label><div data-remote><p class="field-note" data-service-note></p><label class="field" data-url>API base URL<input name="url" type="url" placeholder="https://host.example/v1"></label><label class="field">Model ID<input name="model" maxlength="200"></label>'+(side==='tts'?'<label class="field">Voice ID<input name="voice" maxlength="200"></label><div class="voice-catalog" data-catalog hidden><button type="button" data-voices>Show my voices</button><select name="voicePick" aria-label="My ElevenLabs voices" hidden></select><small role="status" data-catalog-note></small></div>':'')+'<label class="field">API key<input name="key" type="password" autocomplete="new-password"></label><small data-key-note></small><label data-clear-key hidden><input name="clearKey" type="checkbox"> Remove saved key</label></div>';
       box.querySelector('legend').textContent=label;container.append(box);
       const el=name=>box.querySelector('[name="'+name+'"]'),saved=data.config[side],kind=el('kind');
-      kind.replaceChildren(...services.map(([v,t])=>new Option(t,v)));kind.value=saved.kind;
+      kind.replaceChildren(...services.filter(([v])=>!(side==='stt'&&v==='local'&&data.local_supported===false&&saved.kind!=='local')).map(([v,t])=>new Option(t,v)));kind.value=saved.kind;
       function change(){
         const same=kind.value===saved.kind,remote=remoteKinds.includes(kind.value),isOpenAI=kind.value==='openai',isEleven=kind.value==='elevenlabs',typed=kind.value==='compatible';
         // The service's usual model and voice come from the server, so this form and the server never disagree.

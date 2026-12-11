@@ -128,6 +128,10 @@ def endpoint_speech(item,text):
 def with_readiness(info):
     """Tell the browser whether this computer can transcribe on its own, so the microphone can say so before recording."""
     info["selection"]["local_ready"]=dictation.installed()
+    if not dictation.supported():
+        # The Android app has no speech engine of its own: speech goes through a service, chosen in this form.
+        info["local_supported"]=info["selection"]["local_supported"]=False
+        info["local_note"]=info["selection"]["local_note"]=dictation.UNSUPPORTED
     return info
 
 

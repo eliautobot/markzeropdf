@@ -270,6 +270,33 @@ class PrintCase(Workspace):
             self.assertEqual((shown["printer"], shown["paper"]["name"], shown["paper"]["landscape"]), ("", "Letter", True))
             self.assertIn("no printer", self.refused(404, "print_start", review="R", id="SET", printer="Office laser"))
 
+    def test_in_the_android_app_the_sheets_go_to_androids_print_dialog(self):
+        class Dialog:
+            name, paper, handed = "Android printing", "A4", []
+            def print(self, path, title, paper, landscape):
+                with fitz.open(path) as pdf:
+                    self.handed.append(dict(path=path, title=title, paper=paper, landscape=landscape, pages=pdf.page_count,
+                                            size=(round(pdf[0].rect.width / 72, 2), round(pdf[0].rect.height / 72, 2)),
+                                            texts=[p.get_text().split()[1] for p in pdf]))
+        dialog = Dialog()
+        with patch.object(printing, "host_printer", dialog):
+            listed = self.write("printers_list")
+            self.assertEqual((listed["default"], [p["name"] for p in listed["printers"]]), ("Android printing", ["Android printing"]))
+            self.assertIn("print dialog", listed["printers"][0]["comment"])
+            papers = self.write("printers_list", printer="Android printing")
+            self.assertEqual(papers["paper"], "A4"); self.assertIn("Tabloid", [p["id"] for p in papers["papers"]])
+            shown = self.write("print_preview", review="R", id="SET")
+            self.assertEqual((shown["printer"], shown["paper"]["name"]), ("Android printing", "A4"), "the preview keeps working")
+            state = self.finish(self.write("print_start", review="R", id="SET", printer="Android printing",
+                                           settings=dict(pages="1-2", copies=2, paper="Tabloid")))
+            self.assertEqual((state["state"], state["sent"], state["sheets"]), ("done", 4, 4))
+            self.assertIn("no printer Office laser", self.refused(404, "print_start", review="R", id="SET", printer="Office laser"))
+        [handed] = dialog.handed
+        self.assertEqual((handed["title"], handed["paper"], handed["landscape"], handed["pages"]), ("Bridge plans.pdf", "Tabloid", True, 4))
+        self.assertEqual(handed["size"], (17.0, 11.0)); self.assertEqual(handed["texts"], ["1", "2", "1", "2"], "copies collated in one PDF")
+        self.assertTrue(handed["path"].startswith(str(store.DATA / "print")))
+        self.assertEqual(self.printers.jobs, [], "the computer's print system is not used")
+
     def test_agents_print_over_http_and_mcp(self):
         server = qc.LocalServer(("127.0.0.1", 0), qc.Handler)
         thread = threading.Thread(target=server.serve_forever, daemon=True); thread.start()

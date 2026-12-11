@@ -60,15 +60,27 @@ NOT_INSTALLED=("Speech recognition is not installed on this computer. Install it
                ", or choose another speech service there.")
 
 
+# The Android app has no whisper.cpp of its own (the engine of install_speech.py is a Windows program).
+UNSUPPORTED=("Speech recognition on the device itself is not available in the Android app. Choose OpenAI, ElevenLabs or "
+             "an OpenAI-compatible service under Connections, Voice. Your recordings then go to that service.")
+
+
+def supported():
+    """Whether speech can be recognised on this device at all: everywhere but in the Android app."""
+    import store
+    return not store.android()
+
+
 def installed():
     """Whether the local speech engine and its models are on this computer."""
+    if not supported():return False
     runtime=location()
     return all((runtime/name).is_file() for name in ("whisper-cli.exe",MODEL,VAD))
 
 
 def transcribe(p):
     # A missing engine is a setup problem, not an unclear recording. Its own status lets the browser say so at once.
-    if not installed():raise Problem(NOT_INSTALLED,424)
+    if not installed():raise Problem(NOT_INSTALLED if supported() else UNSUPPORTED,424)
     data=audio_bytes(p)
     partial=p.get("partial") is True
     # A live preview is skipped when the engine is busy. A finished recording waits its turn so no dictation is lost.
