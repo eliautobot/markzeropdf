@@ -48,6 +48,13 @@ from chatgpt_account import Account
 from store import Problem, HOME, STATES, pack
 
 VERSION="0.0.2"
+# An optional secret that every request must carry (header, Bearer or cookie). Off unless the person or the app that
+# starts the service sets it: the Android app does, because any app on a phone can reach 127.0.0.1.
+ACCESS_TOKEN_ENV="MARKZERO_ACCESS_TOKEN"
+TOKEN_HEADER="X-MarkZero-Token"
+TOKEN_COOKIE="markzeropdf_token"
+# Where an outside browser that finished a ChatGPT sign-in sends the person back to (the Android app's own link).
+SIGNIN_RETURN_ENV="MARKZERO_SIGNIN_RETURN"
 UPLOAD_LIMIT=160*1024*1024                  # the largest request that carries a file. The file travels as base64 inside it,
 FILE_LIMIT=(UPLOAD_LIMIT-8192)*3//4
 OPENED_BY_HAND="open"   # how the open command names itself to the service, and how the log names it         # four characters for every three bytes, which leaves this much for the file itself.
@@ -169,17 +176,32 @@ def output(rows,fmt):
         buf=io.BytesIO();wb.save(buf);return buf.getvalue()
     raise Problem("Unknown export format")
 
+def valid_token(token):
+    """An access token is 16 to 512 characters that travel unchanged in a header and a cookie."""
+    if not isinstance(token,str) or not re.fullmatch(r"[A-Za-z0-9._~-]{16,512}",token):
+        raise ValueError("The access token must be 16 to 512 letters, digits, dots, dashes, underscores or tildes.")
+    return token
+
+def access_token(file=None):
+    """The access token the service is to require: from the file named, else from MARKZERO_ACCESS_TOKEN, else none."""
+    if file:
+        return valid_token(Path(file).read_text(encoding="utf-8").strip())
+    value=os.environ.get(ACCESS_TOKEN_ENV,"").strip()
+    return valid_token(value) if value else None
+
 class LocalServer(ThreadingHTTPServer):
     request_queue_size=64
     allow_reuse_address=os.name!="nt"
+    access_token=None        # when set, every request must carry it; see Handler.token_ok
 
     def server_bind(self):
         if os.name=="nt":
             self.socket.setsockopt(socket.SOL_SOCKET,socket.SO_EXCLUSIVEADDRUSE,1)
         super().server_bind()
 
-    def __init__(self,*args):
+    def __init__(self,*args,access_token=None):
         self.slots=threading.BoundedSemaphore(48)
+        if access_token is not None:self.access_token=valid_token(access_token)
         super().__init__(*args)
 
     def process_request(self,request,address):
@@ -210,6 +232,11 @@ class BrowserAccounts:
                 self.accounts[digest]=Account(self.install.path.parent/"browsers"/(digest+".bin"),state["host"])
             return self.accounts[digest]
 
+    def awaiting(self,state):
+        """The account of this service that started the sign-in with this state, or None."""
+        with self.lock:accounts=list(self.accounts.values())
+        return next((a for a in accounts if a.awaits(state)),None)
+
 BROWSER_ACCOUNTS=BrowserAccounts()
 WORKSPACE_ASSISTANT=workspace_agent.WorkspaceAssistant(OPS,schema)
 
@@ -235,6 +262,38 @@ class Handler(BaseHTTPRequestHandler):
         if not isinstance(e,Problem):
             print(repr(e),file=sys.stderr);e=Problem("Internal service error",500)
         self.reply({"error":str(e)},status=e.status)
+    def token_ok(self):
+        """Whether the request carries the service's access token, or none is required."""
+        want=self.server.access_token
+        if not want:return True
+        given=self.headers.get(TOKEN_HEADER) or ""
+        auth=self.headers.get("Authorization") or ""
+        if not given and auth[:7].lower()=="bearer ":given=auth[7:].strip()
+        if not given:
+            try:cookie=SimpleCookie(self.headers.get("Cookie","")).get(TOKEN_COOKIE)
+            except Exception:cookie=None
+            given=cookie.value if cookie else ""
+        return bool(given) and secrets.compare_digest(given.encode("utf-8","replace"),want.encode())
+    def require_token(self):
+        if not self.token_ok():raise Problem("This MarkZeroPDF service needs its access token.",401)
+    def outside_sign_in(self,url):
+        """A ChatGPT sign-in that ends in a browser outside the app, which has no access token: the Android app opens
+        OpenAI's page in the phone's browser. Only the answer to a sign-in this service started, named by its one-time
+        state, is taken; anything else is refused like any request without the token."""
+        query=dict(urllib.parse.parse_qsl(url.query))
+        account=BROWSER_ACCOUNTS.awaiting(query.get("state",""))
+        if account is None:raise Problem("This MarkZeroPDF service needs its access token.",401)
+        try:
+            account.finish(query)
+            message="Your ChatGPT account is connected. Go back to MarkZeroPDF to use it."
+        except Problem as e:message=str(e)
+        back=os.environ.get(SIGNIN_RETURN_ENV,"").strip()
+        link='<p><a class="back" href="'+html.escape(back)+'">Return to MarkZeroPDF</a></p>' if back else "<p>You can close this page.</p>"
+        body=('<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>MarkZeroPDF</title>'
+              '<style>body{font:16px system-ui,sans-serif;margin:0;display:grid;place-items:center;min-height:100vh;background:#f4f4f2;color:#111}'
+              'main{max-width:28rem;padding:2rem;text-align:center}.back{display:inline-block;padding:.8rem 1.4rem;border-radius:8px;background:#111;color:#fff;text-decoration:none}</style>'
+              '<main><h1>MarkZeroPDF</h1><p>'+html.escape(message)+'</p>'+link+'</main>')
+        return self.reply(body.encode(),"text/html; charset=utf-8")
     def local(self):
         allowed={f"127.0.0.1:{self.server.server_port}",f"localhost:{self.server.server_port}"}
         forwarded=os.environ.get("MARKZERO_FORWARD_PORT","")
@@ -245,7 +304,7 @@ class Handler(BaseHTTPRequestHandler):
         if origin and origin not in {"http://"+x for x in allowed}: raise Problem("Invalid browser origin",403)
     def do_POST(self):
         try:
-            self.local();op=self.path.removeprefix("/api/")
+            self.local();self.require_token();op=self.path.removeprefix("/api/")
             internal={"chatgpt_status","chatgpt_login","chatgpt_logout","chatgpt_models","chatgpt_run","chatgpt_test","export_view","agent_access"}|install_speech.PRIVATE|openai_voice.PRIVATE|workspace_agent.PRIVATE|inference.PRIVATE|claude_models.PRIVATE|decisions.PRIVATE|updates.PRIVATE
             if not self.path.startswith("/api/") or op not in OPS.keys()|internal:raise Problem("Unknown operation",404)
             if self.headers.get_content_type()!="application/json":raise Problem("Send application/json",415)
@@ -344,6 +403,9 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         try:
             self.local();url=urllib.parse.urlsplit(self.path);parts=urllib.parse.unquote(url.path).strip("/").split("/")
+            if not self.token_ok():
+                if parts==["auth","callback"]:return self.outside_sign_in(url)
+                raise Problem("This MarkZeroPDF service needs its access token.",401)
             if parts==["live-activity"]:
                 q=urllib.parse.parse_qs(url.query);after=max(0,int(q.get("after",["0"])[0]))
                 return self.reply(live.feed.page(after,q.get("instance",[""])[0]))
@@ -441,9 +503,13 @@ def instance_id():
 
 DEFAULT_URL=os.environ.get("MARKZERO_URL",f"http://127.0.0.1:{store.PORT}")
 MCP_SESSION=secrets.token_hex(12)
+def token_headers():
+    """The access token for a service started with one (MARKZERO_ACCESS_TOKEN), as a request header."""
+    token=os.environ.get(ACCESS_TOKEN_ENV,"").strip()
+    return {TOKEN_HEADER:token} if token else {}
 def call(url,op,args,actor,client):
     req=urllib.request.Request(url.rstrip("/")+"/api/"+op,data=pack(args).encode(),
-        headers={"Content-Type":"application/json","X-Actor":urllib.parse.quote(actor,safe=""),"X-Client":client,**({"X-Agent-Session":MCP_SESSION} if client=="mcp" else {})})
+        headers={"Content-Type":"application/json","X-Actor":urllib.parse.quote(actor,safe=""),"X-Client":client,**({"X-Agent-Session":MCP_SESSION} if client=="mcp" else {}),**token_headers()})
     try:
         with inference.opener(req.full_url).open(req,timeout=180) as r:return json.load(r)
     except urllib.error.HTTPError as e:
@@ -536,9 +602,53 @@ def open_file(url,path,actor):
     result=call(url,"pdf_open",dict(name=path.name,content=base64.b64encode(path.read_bytes()).decode(),path=str(path.resolve())),actor,OPENED_BY_HAND)
     return dict(result,address=url.rstrip("/")+"/?pdf="+urllib.parse.quote(result["review"],safe=""))
 
+def serve(port,open_browser=False,token=None,ready=None):
+    """Run the service on 127.0.0.1 until it is stopped. Port 0 takes a free one. With token, every request must carry it.
+
+    ready(server), when given, is called once the service listens: an app that runs the service in its own process
+    (the Android app) learns the port from it and stops the service with server.shutdown()."""
+    store.initialize()
+    try:server=LocalServer(("127.0.0.1",port),Handler,access_token=token)
+    except OSError:
+        # The port is taken. Find out by whom, so the reviewer is told what to do instead of seeing a socket error.
+        url=f"http://127.0.0.1:{port}"
+        try:
+            probe=urllib.request.Request(url+"/health",headers=token_headers() if not token else {TOKEN_HEADER:token})
+            with inference.opener(url).open(probe,timeout=3) as reply:running=json.load(reply)
+        except Exception:running=None
+        if isinstance(running,dict) and running.get("service")=="markzeropdf":
+            if running.get("instance")==instance_id():
+                print("MarkZeroPDF is already running at "+url,flush=True)
+                if open_browser:webbrowser.open(url)
+                return
+            raise Problem(f"Another copy of MarkZeroPDF (version {running.get('version','unknown')}) is already using port {port}. "
+                          f"Close that copy's window first, or give this copy its own port: set \"port\" in instance.json to a free number such as {port+1}.") from None
+        raise Problem(f"Port {port} is being used by another program. "
+                      f"Set \"port\" in instance.json to a free number such as {port+1}, then start MarkZeroPDF again.") from None
+    try:release=workspace_lock.claim(store.DATA)
+    except Problem:
+        server.server_close()
+        raise
+    try:updates.tidy()
+    except OSError:pass
+    url=f"http://127.0.0.1:{server.server_port}";print(url,flush=True)
+    if open_browser:threading.Timer(.4,webbrowser.open,args=[url]).start()
+    restarting=[]
+    def restart_soon():
+        # An update replaced the program: stop once the reply that says so has gone out, then start the new version.
+        restarting.append(True);threading.Timer(.8,server.shutdown).start()
+    updates.restart=restart_soon
+    if ready:ready(server)
+    try:server.serve_forever()
+    except KeyboardInterrupt:pass
+    finally:
+        release();server.server_close()
+    if restarting:updates.relaunch(server.server_port)
+
 def main():
     a=argparse.ArgumentParser(description=__doc__);s=a.add_subparsers(dest="cmd",required=True)
-    serve=s.add_parser("serve");serve.add_argument("--port",type=int,default=store.PORT);serve.add_argument("--open",action="store_true")
+    serve_cmd=s.add_parser("serve");serve_cmd.add_argument("--port",type=int,default=store.PORT);serve_cmd.add_argument("--open",action="store_true")
+    serve_cmd.add_argument("--access-token-file",type=Path,help="Require the secret in this file on every request (also MARKZERO_ACCESS_TOKEN).")
     s.add_parser("check",help="Report anything that would stop MarkZeroPDF on this computer.")
     share=s.add_parser("package",help="Write a zip of the program without any review data, to share with a teammate.")
     share.add_argument("archive",type=Path,nargs="?")
@@ -565,42 +675,7 @@ def main():
     if args.cmd=="backup":print(pack(recovery.backup(args.archive)));return
     if args.cmd=="restore":print(pack(recovery.restore(args.archive,args.destination)));return
     if args.cmd=="serve":
-        store.initialize()
-        try:server=LocalServer(("127.0.0.1",args.port),Handler)
-        except OSError:
-            # The port is taken. Find out by whom, so the reviewer is told what to do instead of seeing a socket error.
-            url=f"http://127.0.0.1:{args.port}"
-            try:
-                with inference.opener(url).open(url+"/health",timeout=3) as reply:running=json.load(reply)
-            except Exception:running=None
-            if isinstance(running,dict) and running.get("service")=="markzeropdf":
-                if running.get("instance")==instance_id():
-                    print("MarkZeroPDF is already running at "+url,flush=True)
-                    if args.open:webbrowser.open(url)
-                    return
-                raise Problem(f"Another copy of MarkZeroPDF (version {running.get('version','unknown')}) is already using port {args.port}. "
-                              f"Close that copy's window first, or give this copy its own port: set \"port\" in instance.json to a free number such as {args.port+1}.") from None
-            raise Problem(f"Port {args.port} is being used by another program. "
-                          f"Set \"port\" in instance.json to a free number such as {args.port+1}, then start MarkZeroPDF again.") from None
-        try:release=workspace_lock.claim(store.DATA)
-        except Problem:
-            server.server_close()
-            raise
-        try:updates.tidy()
-        except OSError:pass
-        url=f"http://127.0.0.1:{server.server_port}";print(url,flush=True)
-        if args.open:threading.Timer(.4,webbrowser.open,args=[url]).start()
-        restarting=[]
-        def restart_soon():
-            # An update replaced the program: stop once the reply that says so has gone out, then start the new version.
-            restarting.append(True);threading.Timer(.8,server.shutdown).start()
-        updates.restart=restart_soon
-        try:server.serve_forever()
-        except KeyboardInterrupt:pass
-        finally:
-            release();server.server_close()
-        if restarting:updates.relaunch(server.server_port)
-        return
+        return serve(args.port,args.open,access_token(args.access_token_file))
     if args.cmd=="mcp":return mcp(args.url,args.actor)
     if args.cmd=="tools":result={n:{"description":d[0],"schema":schema(n)} for n,d in OPS.items()}
     elif args.cmd=="call":

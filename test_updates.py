@@ -173,6 +173,90 @@ class UpdatesCase(unittest.TestCase):
             (home / "app" / ".git").mkdir()
             self.assertEqual(updates.kind(home / "app"), "git")
 
+    # ---- the Android app -------------------------------------------------------------------------------------------------
+    class Installer:
+        """Stands in for the Android app's bridge to Android's installer."""
+        def __init__(self, allowed=True):
+            self.may, self.handed = allowed, []
+        def allowed(self): return self.may
+        def install(self, path, version): self.handed.append((path, version, Path(path).read_bytes()))
+
+    def publish_android(self, version, apk=b"PK android app", digest=True, sums=False):
+        files = [self.asset(f"MarkZeroPDF-Setup-{version}.exe", b"MZ setup"), self.asset(f"MarkZeroPDF-{version}-source.zip", new_version_zip(version)),
+                 self.asset(f"MarkZeroPDF-{version}-android.apk", apk, digest=digest)]
+        if sums:
+            files.append(self.asset("SHA256SUMS", (hashlib.sha256(apk).hexdigest() + f" *MarkZeroPDF-{version}-android.apk\n").encode(), digest=False))
+        self.publish(version, files)
+
+    def test_the_android_app_says_what_it_is_and_nothing_is_guessed(self):
+        home = self.root / "MarkZeroPDF"; home.mkdir(); (home / "qc.py").write_text("")
+        for value, expected in (("android", "android"), (" Android ", "android"), ("", "source"), ("linux", "source")):
+            with patch.dict(os.environ, {store.PLATFORM_ENV: value}), patch.object(store, "packaged", return_value=False):
+                self.assertEqual(updates.kind(home), expected, value)
+                self.assertEqual(store.android(), expected == "android")
+        with patch.dict(os.environ, {store.PLATFORM_ENV: "android"}), patch.object(store, "packaged", return_value=True):
+            self.assertEqual(updates.kind(home), "android", "the app's own word wins over every other sign")
+        self.assertEqual(updates.asset_names("1.2.3")["android"], "MarkZeroPDF-1.2.3-android.apk")
+
+    def test_the_android_app_is_offered_the_apk_of_the_release(self):
+        self.publish_android("0.0.2")
+        installer = self.Installer(allowed=False)
+        with patch.dict(os.environ, {store.PLATFORM_ENV: "android"}), patch.object(updates, "host_installer", installer):
+            answer = updates.status()
+            self.assertEqual((answer["kind"], answer["canUpdate"], answer["file"]["name"]), ("android", True, "MarkZeroPDF-0.0.2-android.apk"))
+            self.assertFalse(answer["installAllowed"], "the dashboard explains Android's permission before the download")
+            installer.may = True
+            self.assertTrue(updates.status()["installAllowed"])
+        with patch.dict(os.environ, {store.PLATFORM_ENV: "android"}), patch.object(updates, "host_installer", None):
+            answer = updates.status()
+            self.assertFalse(answer["canUpdate"], "without the app's installer there is no Update now"); self.assertTrue(answer["manual"])
+            self.assertNotIn("installAllowed", answer)
+        with patch.dict(os.environ, {store.PLATFORM_ENV: "android"}), patch.object(updates, "host_installer", installer):
+            self.publish("0.0.3")                         # a release without an APK
+            answer = updates.status()
+            self.assertTrue(answer["newer"]); self.assertFalse(answer["canUpdate"]); self.assertIsNone(answer["file"])
+            self.assertIn("release page", answer["manual"])
+            self.publish_android("0.0.3", digest=False)    # an APK without a checksum is never installed
+            self.assertFalse(updates.status()["canUpdate"])
+            self.publish_android("0.0.3", digest=False, sums=True)
+            self.assertTrue(updates.status()["canUpdate"], "the checksum may come from SHA256SUMS")
+
+    def test_update_now_on_android_hands_the_checked_apk_to_androids_installer(self):
+        apk = b"PK\x03\x04 the new app" * 100
+        self.publish_android("0.0.2", apk)
+        installer, restarted = self.Installer(), []
+        with patch.dict(os.environ, {store.PLATFORM_ENV: "android"}), patch.object(updates, "host_installer", installer), \
+                patch.object(updates, "restart", lambda: restarted.append(1)), patch.object(updates, "relaunch", side_effect=AssertionError("never on Android")):
+            updates.download(); self.assertEqual(self.wait("ready", "error")["state"], "ready")
+            job = updates.install()
+            self.assertEqual((job["state"], job["version"], job["kind"], job["file"]), ("restarting", "0.0.2", "android", "MarkZeroPDF-0.0.2-android.apk"))
+            [(path, version, handed)] = installer.handed
+            self.assertEqual((Path(path), version, handed), (store.DATA / "updates" / "0.0.2" / "MarkZeroPDF-0.0.2-android.apk", "0.0.2", apk))
+            self.assertEqual(restarted, [], "Android replaces the app; the service does not restart itself")
+            # The person closed Android's installer without updating: Update now goes straight back to it.
+            job = updates.installer_returned(False)
+            self.assertEqual((job["state"], job["version"]), ("ready", "0.0.2")); self.assertIn("not installed", job["note"])
+            self.assertEqual(updates.installer_returned(False)["state"], "ready", "said twice, nothing changes")
+            updates.install()
+            self.assertEqual(len(installer.handed), 2)
+            # A file changed after the check is not handed over.
+            updates.installer_returned(False)
+            Path(path).write_bytes(b"tampered")
+            with self.assertRaises(Problem): updates.install()
+            self.assertEqual(len(installer.handed), 2)
+        # Once the new version runs, its download is removed.
+        updates.tidy("0.0.2")
+        self.assertFalse((store.DATA / "updates" / "0.0.2").exists())
+
+    def test_androids_installer_failing_to_start_is_a_plain_message(self):
+        self.publish_android("0.0.2")
+        class Broken(self.Installer):
+            def install(self, path, version): raise Problem("Android's installer could not be opened.", 409)
+        with patch.dict(os.environ, {store.PLATFORM_ENV: "android"}), patch.object(updates, "host_installer", Broken()):
+            updates.download(); self.wait("ready")
+            with self.assertRaises(Problem): updates.install()
+            self.assertEqual(updates._job["state"], "error"); self.assertIn("could not be opened", updates._job["error"])
+
     # ---- the download ------------------------------------------------------------------------------------------------
     def test_the_download_is_checked_before_it_counts(self):
         with patch.object(updates, "kind", return_value="setup"):

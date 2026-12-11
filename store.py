@@ -32,6 +32,11 @@ def packaged():
     runtime = Path(sys.executable).resolve().parent
     return runtime.name.lower() == "runtime" and runtime.parent == HOME.parent
 
+PLATFORM_ENV = "MARKZERO_PLATFORM"
+def android():
+    """Whether the Android app runs this copy. The app says so itself, with MARKZERO_PLATFORM=android; nothing is guessed."""
+    return os.environ.get(PLATFORM_ENV, "").strip().lower() == "android"
+
 def records_folder():
     """Where the review records are kept when MARKZERO_DATA does not name the place.
 

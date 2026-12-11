@@ -155,6 +155,14 @@ class Account:
                 params["agent_name_hint"] = "MarkZeroPDF"
             return {"url": AUTHORIZE + "?" + urllib.parse.urlencode(params)}
 
+    def awaits(self, state):
+        """Whether a sign-in started here waits for the answer that carries this state."""
+        if not isinstance(state, str) or not state:
+            return False
+        with self.lock:
+            entry = self.pending.get(state)
+            return bool(entry and time.monotonic() <= entry[0])
+
     def finish(self, query):
         with self.lock:
             entry = self.pending.pop(query.get("state", ""), None)

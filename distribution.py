@@ -43,7 +43,7 @@ def packaged():
 def how_to_get(package, newer=False):
     """One sentence that tells the reader how to add a missing package to the copy of MarkZeroPDF they are running,
     or with `newer` how to replace a release of it that is too old."""
-    if packaged():
+    if packaged() or store.android():
         return ("Install a newer version of the MarkZeroPDF app." if newer else
                 "This build of the MarkZeroPDF app does not include it. Install a version of the app that does.")
     return f"Run python -m pip install {'--upgrade ' if newer else ''}{package} and try again."

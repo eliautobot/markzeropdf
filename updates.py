@@ -13,6 +13,9 @@ What "Update now" does depends on the copy (kind()):
             of the old program is kept in the records folder, and the service starts again by itself.
   portable  The portable Windows zip, a Git checkout, or a folder this user cannot change: the notice links to the
             release, to download it by hand (or git pull).
+  android   The Android app, which says so itself (MARKZERO_PLATFORM=android). The release's APK is downloaded and handed
+            to Android's installer through the app (host_installer), which asks the person to confirm. Android then
+            replaces the app and keeps its records; the new version starts again from Android's "App installed" screen.
 Nothing downloads or installs without a click in the dashboard, and every file is checked against the size and the
 SHA-256 that the release publishes before it is used. A file that does not match is deleted and never run.
 """
@@ -53,6 +56,9 @@ _lock = threading.RLock()
 _answer = {"at": 0.0, "value": None, "forced": 0.0}
 _job = {"state": "idle"}
 restart = None        # set by the running service: called once the reply that announces a restart has been sent
+# Set by an app that installs updates through its platform's own installer (the Android app): an object with
+# allowed() -> bool, whether this app may install apps yet, and install(path, version), which hands a checked file over.
+host_installer = None
 
 
 def current_version():
@@ -92,6 +98,8 @@ def _allowed_url(url):
 
 def kind(home=None):
     """How this copy updates itself: setup, source or portable (see the module notes)."""
+    if store.android():
+        return "android"
     home = Path(home or store.HOME)
     if store.packaged():
         return "setup" if (home.parent / "Uninstall.exe").is_file() and (home.parent / "MarkZeroPDF.exe").is_file() else "portable"
@@ -170,7 +178,7 @@ def release_from(data):
 
 def asset_names(version):
     return {"setup": f"MarkZeroPDF-Setup-{version}.exe", "source": f"MarkZeroPDF-{version}-source.zip",
-            "portable": f"MarkZeroPDF-{version}-portable.zip"}
+            "portable": f"MarkZeroPDF-{version}-portable.zip", "android": f"MarkZeroPDF-{version}-android.apk"}
 
 
 def _fill_checksums(release):
@@ -232,14 +240,23 @@ def status(refresh=False):
         return dict(answer, newer=False)
     names = asset_names(release["version"])
     mine = next((a for a in release["assets"] if how in names and a["name"] == names[how]), None)
-    can = how in ("setup", "source") and bool(mine and mine["sha256"] and 0 < mine["size"] <= MAX_DOWNLOAD)
+    can = how in ("setup", "source", "android") and bool(mine and mine["sha256"] and 0 < mine["size"] <= MAX_DOWNLOAD)
+    if how == "android" and host_installer is None:
+        can = False
     reason = "" if can else {
         "git": "This copy is a Git checkout. Update it with git pull.",
         "portable": "This copy is updated by hand: download the new version from the release page.",
     }.get(how, "This release has no file that this copy can install by itself. Download it from the release page.")
+    extra = {}
+    if how == "android" and host_installer is not None:
+        # Android lets an app install updates only once the person allows it ("Install unknown apps"). Say so up front.
+        try:
+            extra["installAllowed"] = bool(host_installer.allowed())
+        except Exception:
+            extra["installAllowed"] = False
     return dict(answer, newer=newer(release["version"], current), latest=release["version"], name=release["name"],
                 url=release["url"], notes=release["notes"], published=release["published"], canUpdate=can,
-                manual=reason, file={"name": mine["name"], "size": mine["size"]} if mine else None)
+                manual=reason, file={"name": mine["name"], "size": mine["size"]} if mine else None, **extra)
 
 
 # ---- downloading -----------------------------------------------------------------------------------------------------
@@ -333,6 +350,10 @@ def install():
     try:
         if how == "setup":
             _run_setup(path)
+        elif how == "android":
+            if host_installer is None:
+                raise Problem("This copy of the Android app cannot install updates. Download the new version from the release page.", 409)
+            host_installer.install(str(path), version)
         elif how == "source":
             done = apply_source(path, version)
             if not done["restart"]:
@@ -343,10 +364,26 @@ def install():
     except Exception as e:
         _set(state="error", version=version, error=str(e) if isinstance(e, Problem) else "The update could not be installed: " + str(e)[:160])
         raise
-    _set(state="restarting", version=version, kind=how)
+    _set(state="restarting", version=version, kind=how, file=name)
     if how == "source" and restart:
         restart()
     return dict(_job)
+
+
+def installer_returned(installed=False, message=""):
+    """The platform's installer closed without replacing this app (the person cancelled, or Android refused the file).
+
+    Called by the Android app when it comes back to the front after handing an update over. The download stays, so the
+    next Update now goes straight to the installer again."""
+    with _lock:
+        if _job.get("state") != "restarting" or _job.get("kind") != "android":
+            return dict(_job)
+        version, name = _job.get("version"), _job.get("file")
+        if installed:
+            return dict(_job)
+        _set(state="ready", version=version, file=name, kind="android", returned=True,
+             note=message or "The update was not installed. Tap Update now to try again.")
+        return dict(_job)
 
 
 def _run_setup(setup):
