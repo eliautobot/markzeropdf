@@ -67,3 +67,5 @@ body{margin:0;background:var(--bg);color:var(--ink);font:14px "Inter","Segoe UI"
  .sheet .sheet-windows .card:not(.dock){inset:unset!important;left:var(--cell-x,6px)!important;top:var(--cell-y,6px)!important}
  .sheet .organized .sheet-windows .card:not(.dock){inset:auto!important}
 }
+
+button.danger{color:var(--red);border-color:color-mix(in srgb,var(--red) 45%,var(--line))}button.danger:hover{background:color-mix(in srgb,var(--red) 10%,var(--surface))}

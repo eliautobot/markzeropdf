@@ -4,6 +4,9 @@ Versions follow [Semantic Versioning](https://semver.org).
 
 ## Unreleased
 
+- **Comments & pins.** **Previous comment** beside **Next comment**. A trash button on an open card deletes
+  a pin only (the comment stays in the Register) or the comment with its pin. **Expand all** now opens every card with
+  its details, including cards that were open but folded.
 - **Android app.** MarkZeroPDF for phones and tablets (Android 7 or newer), as `MarkZeroPDF-<version>-android.apk` in
   the release: the same program and PDF engine, running inside the app, with the records on the device. Open PDFs with
   Android's file picker, or Open with / Share from other apps; save, export and share through Android's Save screen and

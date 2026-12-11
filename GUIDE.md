@@ -101,13 +101,13 @@ Pages start at 1. Coordinates are fractions measured from the top left of the di
 
 ## Work a comment
 
-Choose a PDF and page, then select its pin or queue entry. The header always shows the saved state. Drag its grip to move the card. Use the minus/plus to collapse/expand, or the split-panel button to dock/float. The PDF keeps its original colors in dark mode. Multiple source marks sharing one location can be selected individually in the sidebar. For a crowded page, switch All pins to Selected pin. Toggle **PDF marks** to isolate the dashboard pins. Click **Add pin** then click a point on the page to create a comment. **Next comment** advances through matching sheet records. The page selector counts matching comments for each sheet.
+Choose a PDF and page, then select its pin or queue entry. The header always shows the saved state. Drag its grip to move the card. Use the minus/plus to collapse/expand, or the split-panel button to dock/float. The PDF keeps its original colors in dark mode. Multiple source marks sharing one location can be selected individually in the sidebar. For a crowded page, switch All pins to Selected pin. Toggle **PDF marks** to isolate the dashboard pins. Click **Add pin** then click a point on the page to create a comment. **Next comment** and **Previous comment** step forward and back through matching sheet records, across sheets. The trash button on an open card deletes: for a pinned comment, **Remove pin only** takes the pin off the sheet and keeps the comment in the Register, and **Delete comment** removes the comment with its pin. Both are recorded in Activity. The page selector counts matching comments for each sheet.
 
 The dock shows one selected comment by default. Choose Expand all or Free float to compare multiple cards. A curved line connects each visible card to its recorded drawing point and follows drag, zoom and scroll. A comment with only a sheet reference can open from the queue. The × closes that card. The minus keeps its compact summary visible.
 
 | Sheet control | Action |
 |---|---|
-| Expand all | Open every comment matching the current filters on this sheet. Newly opened cards start compact. |
+| Expand all | Open every comment matching the current filters on this sheet with its details. Cards that were already open but folded unfold too. |
 | Collapse all | Close every card on this sheet, including cards hidden by a filter. Unsaved edits remain available when you reopen a card during this session. |
 | Dock panels | Drag the divider left to fit more cards across, or right for a single column. Your browser remembers the width. Double-click the divider to restore its default, or focus it and use the arrow keys. On narrow screens the grid appears below the drawing. |
 | Free float | Return to the floating positions and drag each card independently. |
@@ -137,7 +137,7 @@ The controls of the review screen are grouped into eight modules. Each one has a
 | PDF | The PDFs of the review, **PDF marks**, **Add PDF** and **Remove**. |
 | Filters | Review scope, search, disposition, and the comments on the page. |
 | Sheet | The page and the zoom. |
-| Comments & pins | Pin visibility, **Next comment**, **Add pin** and the comment panels. |
+| Comments & pins | Pin visibility, **Previous comment**, **Next comment**, **Add pin** and the comment panels. |
 | Markup | The drawing tools, with the guidance and settings of the tool in hand. |
 | Measure | The measuring tools, the sheet's scale and **Measurements**. |
 | Pages | A thumbnail of every page of the open PDF, to go to, reorder, copy, insert, extract and delete pages. |

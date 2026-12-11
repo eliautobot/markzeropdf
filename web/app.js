@@ -378,8 +378,8 @@ function render(){
   modules.body('pdf').innerHTML='<div class="toolbar"><select id="docpick" aria-label="Source PDF" title="The PDFs of this review">'+st.docs.filter(s=>s.pages.length).map(s=>option(s.id,s.label,st.doc)).join('')+'</select><button data-marks class="'+(st.marks?'on':'')+'" aria-pressed="'+st.marks+'" title="Show or hide the marks saved inside the PDF file itself">PDF marks</button>'+(rev&&!rev.project?'':'<button data-addpdf title="Add another PDF to this review">＋ Add PDF</button><button data-removepdf title="Remove this PDF from the review">Remove</button>')+'</div>';
   modules.body('sheet').innerHTML='<div class="toolbar"><button data-page="-1" aria-label="Previous page">‹</button><select id="pagepick" aria-label="Choose page">'+pageOptions(d)+'</select><button data-page="1" aria-label="Next page">›</button><button data-zoom="-1" aria-label="Zoom out" title="Zoom out. Ctrl + mouse wheel zooms at the pointer.">−</button><button data-zoom="0" title="Fit page width">'+Math.round(st.zoom*100)+'%</button><button data-zoom="1" aria-label="Zoom in" title="Zoom in. Ctrl + mouse wheel zooms at the pointer. Drag the sheet to move around.">+</button><span class="sheet-name" title="'+esc(name)+'">'+(name===d.label?'':esc(name))+'</span></div>';
   const pinMode=pinVisibility();
-  modules.body('comments').innerHTML='<div class="toolbar"><select id="pinmode" aria-label="Pin visibility">'+option('all','All pins',pinMode)+option('selected','Selected pin',pinMode)+'</select><button data-next title="Next matching comment across sheets">Next comment →</button><button class="primary" data-addpin>'+(st.adding?'Cancel pin':'＋ Add pin')+'</button></div>'+
-   '<div class="cell-controls"><span class="kicker">Comment panels</span><button data-expand title="Open every matching comment on this page">Expand all</button><button data-collapse title="Close every comment card on this page">Collapse all</button><span class="control-divider"></span><button data-arrange>Dock panels</button><button data-free>Free float</button><span class="cell-count" aria-live="polite"></span></div>';
+  modules.body('comments').innerHTML='<div class="toolbar"><select id="pinmode" aria-label="Pin visibility">'+option('all','All pins',pinMode)+option('selected','Selected pin',pinMode)+'</select><button data-prev title="Previous matching comment across sheets">← Previous comment</button><button data-next title="Next matching comment across sheets">Next comment →</button><button class="primary" data-addpin>'+(st.adding?'Cancel pin':'＋ Add pin')+'</button></div>'+
+   '<div class="cell-controls"><span class="kicker">Comment panels</span><button data-expand title="Open every matching comment on this page with its details">Expand all</button><button data-collapse title="Close every comment card on this page">Collapse all</button><span class="control-divider"></span><button data-arrange>Dock panels</button><button data-free>Free float</button><span class="cell-count" aria-live="polite"></span></div>';
   $('pinmode').onchange=e=>{pref('pins',e.target.value);pins()};
   $('body').innerHTML='<div class="sheet"><div class="stage '+(st.adding?'adding':'')+'" id="stage"><div class="scroll" id="scroll"><div class="sheetpaper" id="paper"><div class="pins" id="pins"></div></div></div><div id="slot"></div></div></div>';
   if(st.adding)markupLayer.setTool('select');
@@ -649,6 +649,7 @@ function makeCard(r,ui){
  node.setAttribute('aria-label','Comment '+r.id);
  const foldLabel=ui.compact?'Expand details':'Collapse card';
  const close=onSheet?'<button data-closecell title="Close card" aria-label="Close card">×</button>':'';
+ const trash='<button data-deletecomment title="'+(r.x!=null?'Delete this pin or comment':'Delete this comment')+'" aria-label="Delete '+esc(r.id)+'"><svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10M9 9v5M11 9v5"/></svg></button>';
  const choices=Object.entries(states).filter(([k])=>k!=='needs_input'||v.status===k).map(([k,t])=>option(k,glyph[k]+' '+t,v.status)).join('');
  const editor='<label class="field">Disposition<select data-field="status">'+choices+'</select></label>'+
   '<label class="field">Assigned to<input data-field="owner" maxlength="250" list="review-owners" placeholder="Name or team" value="'+esc(v.owner)+'"></label>'+
@@ -658,7 +659,7 @@ function makeCard(r,ui){
   '<p class="err" role="status" data-editerror></p>';
  const tabs='<div class="cardnav">'+['review','chat','source','history'].map(k=>'<button data-tab="'+k+'" class="'+(ui.tab===k?'on':'')+'">'+(k==='chat'?'AI Agent Chat':k[0].toUpperCase()+k.slice(1))+'</button>').join('')+'</div>';
  const foot=!ui.compact&&ui.tab==='review'?'<div class="cardfoot"><small data-savehint></small><button class="primary" data-save>Save changes</button></div>':'';
- node.innerHTML='<div class="cardbar"><span class="grip">⠿</span><b class="id">'+esc(r.id)+'</b>'+stateTag(r)+'<span class="grow"></span><button data-dock title="Dock or float" aria-label="Dock or float">◧</button><button data-fold title="'+foldLabel+'" aria-label="'+foldLabel+'" aria-expanded="'+!ui.compact+'">'+(ui.compact?'＋':'−')+'</button>'+close+'</div>'+
+ node.innerHTML='<div class="cardbar"><span class="grip">⠿</span><b class="id">'+esc(r.id)+'</b>'+stateTag(r)+'<span class="grow"></span><button data-dock title="Dock or float" aria-label="Dock or float">◧</button><button data-fold title="'+foldLabel+'" aria-label="'+foldLabel+'" aria-expanded="'+!ui.compact+'">'+(ui.compact?'＋':'−')+'</button>'+trash+close+'</div>'+
   '<div class="cardbody"><p class="commenttext">'+esc(r.text)+'</p><div class="subtitle">'+esc(r.owner||'Unassigned')+(r.ai?' · AI Agent':'')+(r.reviewer?' · '+esc(r.reviewer):'')+'</div>'+
   (ui.compact?'':tabs+(ui.tab==='review'?editor:ui.tab==='source'?sourceTab(r):ui.tab==='chat'?'<div data-chat></div>':'<div class="history" data-history></div>'))+'</div>'+foot;
  if(ui.tab==='source'&&!ui.compact)showCitations(node,r,review);
@@ -748,6 +749,26 @@ function showCard(){
 }
 function position(x,y){const p=$('card'),s=$('stage');if(!p||!s||innerWidth<=760)return;st.xy={x:Math.max(0,Math.min(x,s.clientWidth-p.offsetWidth)),y:Math.max(0,Math.min(y,s.clientHeight-p.offsetHeight))};Object.assign(p.style,{left:st.xy.x+'px',top:st.xy.y+'px',right:'auto'})}
 function modal(title,html){$('mt').textContent=title;$('mb').innerHTML=html;if(!$('modal').open)$('modal').showModal()}
+// Delete from an open card. A pinned comment can lose only its pin and stay in the register, or go with its pin.
+function confirmDelete(r){
+ const review=st.review,pinned=r.x!=null;
+ modal('Delete · '+r.id,'<p><b>'+esc(r.id)+'</b> · '+esc(short(String(r.title||r.text||''),160))+'</p>'+
+  '<p class="muted">'+(pinned?'<b>Remove pin only</b> takes the pin off the sheet and keeps the comment in the Register. <b>Delete comment</b> removes the comment and its pin.':'<b>Delete comment</b> removes it from the review.')+' The activity log keeps a record.</p>'+
+  '<div class="actions">'+(pinned?'<button id="unpin-only">Remove pin only</button>':'')+'<button id="delete-comment" class="danger">Delete comment</button><button id="delete-cancel">Cancel</button></div><p class="err" role="status" id="delete-error"></p>');
+ const buttons=()=>$('mb').querySelectorAll('button');
+ const run=fn=>async()=>{
+  for(const b of buttons())b.disabled=true;
+  try{await fn()}catch(e){$('delete-error').textContent=e.message;for(const b of buttons())b.disabled=false}
+ };
+ const done=async message=>{
+  $('modal').close();
+  if(st.mode==='sheet')sheetPage().windows.delete(r.id);
+  await sync();render();flash(message);
+ };
+ if(pinned)$('unpin-only').onclick=run(async()=>{await api('comment_update',{review,id:r.id,version:r.version,changes:{x:null,y:null}});await done('Removed the pin from '+r.id)});
+ $('delete-comment').onclick=run(async()=>{await api('comment_delete',{review,id:r.id,version:r.version});drafts.delete(review+'/'+r.id);await done('Deleted '+r.id)});
+ $('delete-cancel').onclick=()=>$('modal').close();
+}
 function createDialog(anchor={}){
  if(!st.review)return flash('Create a review first');
  modal(anchor.page?'New sheet comment':'New miscellaneous comment','<form id="newform"><label class="field">Comment<textarea id="newtext" required autofocus></textarea></label><label class="field">Assigned to<input id="newowner"></label><label class="ai"><input type="checkbox" id="newai"> Assign to AI Agent</label><p class="err" id="newerror"></p><div class="actions"><button class="primary">Create comment</button></div></form>');
@@ -810,12 +831,14 @@ function keepSheet(){
 }
 function filters(){chooseInitial();render()}
 function manageSheetCells(action,button){
- const page=sheetPage(),rows=inView(),card=button.closest('.card'),id=card?.dataset.comment;
+ const page=sheetPage(),rows=inView(),card=button.closest('.card'),id=card?.dataset.comment,unfolded=[];
  if('arrange'in action||'free'in action){sheetCards.layout('arrange'in action);return}
  if('expand'in action){
   page.compare=true;
+  // Every matching comment opens, and a card that is already open but folded unfolds to its details.
   for(const r of rows){
-   if(!page.windows.has(r.id))sheetCards.open(page,r.id,true);
+   if(!page.windows.has(r.id))sheetCards.open(page,r.id,false);
+   const model=page.windows.get(r.id);if(model.compact){model.compact=false;unfolded.push(r.id)}
   }
   page.active=rows.some(r=>r.id===st.id)?st.id:rows[0]?.id||'';
  }else if('collapse'in action){page.windows.clear();page.active='';page.compare=false}
@@ -830,6 +853,8 @@ function manageSheetCells(action,button){
  chooseInitial();sidebar();pins();
  const wasOrganized=$('stage').classList.contains('organized');
  sheetCards.sync(rows);
+ // sync only builds cards that are not on screen yet; a card that was open and folded is redrawn with its details.
+ for(const id of unfolded)sheetCards.redrawCard(id);
  if(wasOrganized!==$('stage').classList.contains('organized'))paint(++renderSeq)
 }
 document.addEventListener('click',safe(async e=>{
@@ -852,7 +877,13 @@ document.addEventListener('click',safe(async e=>{
  else if('addpin'in d){st.placing=null;st.adding=!st.adding;render();if(st.adding)flash('Click the drawing to place the pin')}
  else if('addpdf'in d)addPdfDialog();
  else if('removepdf'in d)removePdfDialog();
- else if('next'in d){const rows=filtered().filter(r=>r.page);if(rows.length)jump(rows[(rows.findIndex(r=>r.id===st.id)+1)%rows.length].id);else flash('No matching sheet comments')}
+ else if('next'in d||'prev'in d){
+  const rows=filtered().filter(r=>r.page);if(!rows.length){flash('No matching sheet comments');return}
+  const at=rows.findIndex(r=>r.id===st.id),step='prev'in d?-1:1;
+  // With no comment selected, Next starts at the first one and Previous at the last one.
+  jump(rows[at<0?(step>0?0:rows.length-1):(at+step+rows.length)%rows.length].id);
+ }
+ else if('deletecomment'in d){const r=st.rows.find(x=>x.id===b.closest('.card')?.dataset.comment);if(r)confirmDelete(r)}
 }));
 $('project').onchange=safe(async e=>{st.project=e.target.value;await loadReview(st.catalog.reviews.find(r=>r.project===st.project)?.id||'')});
 $('review').onchange=safe(e=>loadReview(e.target.value));$('scope').onchange=e=>{st.scope=e.target.value;pref('scope.'+st.review,st.scope);filters()};$('onlyai').onchange=e=>{st.ai=e.target.checked;filters()};$('query').oninput=e=>{st.q=e.target.value;const exact=st.rows.find(r=>r.id.toLowerCase()===st.q.trim().toLowerCase());if(exact)jump(exact.id,true);else filters()};
