@@ -50,7 +50,9 @@ export async function fetchPdf(url) {
     try { words = (await response.json()).error || words; } catch { /* not a JSON answer */ }
     throw new Error('The PDF could not be made. ' + words);
   }
-  return new Uint8Array(await response.arrayBuffer());
+  const bytes=new Uint8Array(await response.arrayBuffer());
+  bytes.revision=response.headers.get('X-MarkZero-Revision');
+  return bytes;
 }
 /** Write bytes into a file the reviewer chose. */
 export async function writeFile(handle, bytes) {
@@ -98,17 +100,31 @@ export function pdfSaver(host) {
     const where = host.current();
     if (!where || working) return;
     working = true; host.busy(true);
-    try { await task(where); }
+    try {
+      if(where.signed){
+        const choice=await ask(host,'Signed original',[
+          'This PDF contains a signature. Its validity has not been verified.',
+          'The signed original will not be overwritten here. An edited review copy is not a certified document.'
+        ],[['copy','Save review copy',true],['','Cancel']]);
+        if(choice!=='copy')return;
+        return await saveAs({...where,name:where.name.replace(/\.pdf$/i,'')+' - review.pdf'});
+      }
+      await task(where);
+    }
     catch (e) { if (e.name !== 'AbortError') host.flash(e.message); }
     finally { working = false; host.busy(false); }
   }
 
   async function intoHandle(where, handle, asNew) {
     // Write the PDF with its markups into a file the reviewer chose, and tell the service which bytes went there.
+    if(where.signed){
+      const chosen=await handle.getFile();
+      if(chosen.size)throw Error('Choose a new, empty file for the review copy. The existing file was not changed.');
+    }
     const bytes = await fetchPdf(url(where));
     await writeFile(handle, bytes);
     if (asNew) await rememberFile(where.review, where.doc, handle);
-    const result = await host.api('pdf_saved', {review: where.review, id: where.doc, sha256: await digest(bytes), name: handle.name, ...(asNew ? {save_as: true} : {})});
+    const result = await host.api('pdf_saved', {review: where.review, id: where.doc, sha256: await digest(bytes), expected:bytes.revision||undefined, name: handle.name, ...(asNew ? {save_as: true} : {})});
     host.flash((asNew ? 'Saved as ' : 'Saved ') + handle.name);
     await host.saved(result, asNew);
   }
@@ -123,8 +139,10 @@ export function pdfSaver(host) {
         host.flash(outcome === 'cancelled' ? where.name + ' was not saved.' : outcome === 'failed' ? where.name + ' could not be saved.' : where.name + ' was handed to another app.');
         return;
       }
-      await host.api('pdf_saved', {review: where.review, id: where.doc, sha256: await digest(bytes), name: where.name});
-      host.flash(outcome === 'saved' ? 'Saved ' + where.name : where.name + ' was saved to the download folder.');
+      if(outcome==='saved'){
+        const receipt=await host.api('pdf_saved',{review:where.review,id:where.doc,sha256:await digest(bytes),name:where.name,expected:bytes.revision||undefined});
+        await host.saved(receipt,false);host.flash('Saved '+where.name);
+      }else host.flash('Download requested · Check your browser’s downloads.');
       return;
     }
     const handle = await chooseFile(where.name, 'markzeropdf-save');

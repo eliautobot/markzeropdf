@@ -1,10 +1,11 @@
+import {connectAgents} from './connected-agents.js';
 import {voiceSettings} from './voice-settings.js';
 
 // The three kinds of connection. A hand-off run only ever uses the brain, so its dialog shows no tabs.
 const ROLES=[['brain','Brain','The AI model that reads the review, answers and makes changes.'],
   ['voice','Voice','How your speech becomes text, and how replies are read aloud.'],
   ['decision','Decision','Optional: a small, fast model the assistant hands bulk sorting and filtering to.'],
-  ['agents','Agents','Let an outside AI agent, such as Claude Code, Codex or any MCP client, work in MarkZeroPDF on this computer.']];
+  ['agents','Agents','Allow trusted agents to read, propose or apply changes in MarkZeroPDF.']];
 const PRESETS={'Ollama':'http://127.0.0.1:11434/v1','LM Studio':'http://127.0.0.1:1234/v1','OpenAI API':'https://api.openai.com/v1','OpenRouter':'https://openrouter.ai/api/v1','Custom endpoint':''};
 const DECISION_KINDS=[['off','Off'],['jev','JEV (TypeSafe)'],['claude','Claude'],['compatible','OpenAI-compatible endpoint']];
 const DECISION_NOTES={off:'No decision model. The assistant sorts and filters with its own model.',
@@ -74,17 +75,9 @@ export async function accountDialog(options) {
   async function agentsTab(seq){
     const info=await api('agent_access');if(!visible()||seq!==turn)return;
     if(info.available===false){region.innerHTML=tabs()+'<div class="agent-access"><p></p></div>';region.querySelector('.agent-access p').textContent=info.note;wireTabs();return}
-    region.innerHTML=tabs()+'<div class="agent-access"><p>MarkZeroPDF is running at <b data-agent-url></b> and offers <span data-agent-count></span> operations: everything you can do on screen, an agent can do too. It works while MarkZeroPDF is open, from this computer only.</p>'+
-      '<h3>MCP agents</h3><p class="field-note">Paste this into the MCP settings of your agent, then restart the agent.</p><pre data-agent="mcp" tabindex="0"></pre><div class="connection-footer"><button type="button" data-copy="mcp">Copy MCP settings</button></div>'+
-      '<h3>Command line</h3><p class="field-note">For agents that run commands. The second line lists every operation with its inputs.</p><pre data-agent="cli" tabindex="0"></pre><div class="connection-footer"><button type="button" data-copy="cli">Copy commands</button></div>'+
-      '<h3>REST</h3><pre data-agent="rest" tabindex="0"></pre></div><p data-status role="status"></p>';
+    region.innerHTML=tabs()+'<div class="agent-access"></div>';
     wireTabs();
-    const text={mcp:JSON.stringify(info.mcp,null,2),cli:info.cli+'\n'+info.tools,rest:info.rest};
-    region.querySelector('[data-agent-url]').textContent=info.url;region.querySelector('[data-agent-count]').textContent=info.operations;
-    for(const block of region.querySelectorAll('[data-agent]'))block.textContent=text[block.dataset.agent];
-    for(const copy of region.querySelectorAll('[data-copy]'))copy.onclick=()=>act(copy,async()=>{
-      await navigator.clipboard.writeText(text[copy.dataset.copy]);setStatus('Copied.')
-    })
+    await connectAgents({api,review,info,esc,root:region.querySelector('.agent-access'),visible:()=>visible()&&turn===seq});
   }
   async function decisionTab(seq,note){
     const saved=await api('decision_status');if(!visible()||seq!==turn)return;

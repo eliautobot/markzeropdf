@@ -1,9 +1,12 @@
 /* Sheet markup tools. Drawings are saved through the same operations agents use; the server returns the exact
    shapes to show, so the sheet, the pages an agent reads and the exported PDF always match. */
+import {TOUCH_QUERY} from './touch.js';
 import {clamp, round, copy, geometryOf, eachPoint, boxOf, unionBox, simplify, snapAngle, arcThrough, arcPoints, leader, arrowHead, caught} from './markup-geometry.js';
 import {MIME, fieldsOf, sameText, packClip, readClip, placeClip, copyText, pictureIn, pictureForUpload} from './markup-clipboard.js';
 import {showMenu, closeMenu, menuOpen} from './markup-menu.js';
 import {reading, scaleDialog, calibrateDialog, measurementsDialog} from './markup-measure.js';
+
+import {toolShelf} from './tool-shelf.js';
 
 const NS = 'http://www.w3.org/2000/svg';
 const icon = body => '<svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + body + '</svg>';
@@ -36,7 +39,7 @@ const ICONS = {
   box: icon('<rect x="3.5" y="3.5" width="13" height="13" rx="1" stroke-dasharray="2.6 2"/><path d="M11 11l5.5 5.5"/>'),
 };
 // A touch screen is the main pointer: bigger handles, and a finger needs more room to hit a thin line.
-const COARSE = matchMedia('(pointer: coarse)');
+const COARSE = matchMedia(TOUCH_QUERY);
 const MEASURE_TYPES = MEASURES.map(t => t[0]);
 const BOXED = ['text', 'callout'];                               // one kind of box: it is a callout while it has arrows
 const PLACED = ['stamp', 'image'];                               // chosen first, then placed with a click
@@ -64,7 +67,7 @@ const PROPS = {
 const WIDTHS = {line: [.5, 1, 1.5, 2, 3, 4, 6, 8], box: [0, .5, 1, 1.5, 2, 3, 4, 6], pen: [.5, 1, 1.5, 2, 3, 4, 6, 8, 12, 16], marker: [4, 6, 8, 12, 16, 20, 24, 32, 40]};
 const SWATCHES = [['#e02424', 'Red'], ['#f97316', 'Orange'], ['#ffe600', 'Yellow'], ['#15803d', 'Green'], ['#1d4ed8', 'Blue'], ['#7e22ce', 'Purple'], ['#000000', 'Black']];
 const FILLS = [['', 'No fill'], ['#ffffff', 'White'], ['#fff3a3', 'Light yellow'], ['#ffd6d6', 'Light red'], ['#d9f7d9', 'Light green'], ['#cfe2ff', 'Light blue']];
-const UNSET = {text: '', subtext: '', comment: '', unit: '', tips: [], fit: true, precision: 2};     // what a field holds when the record leaves it out
+const UNSET = {text: '', subtext: '', comment: '', pdf_note: '', unit: '', tips: [], fit: true, precision: 2};     // what a field holds when the record leaves it out
 const MAX_TIPS = 20, MAX_TEXT = 4000;
 const TAB = [48, 23];                                            // room a comment tab needs beside a text box, in screen pixels
 const MAC = /Mac|iPhone|iPad/.test(navigator.platform || '');
@@ -117,6 +120,14 @@ export function markupTools(host) {
   measureBar.innerHTML = '<div class="markup-row markup-measure" id="markup-measure"><span class="kicker">Measure</span><div class="markup-tools">' + MEASURES.map(toolButton).join('') + '</div>' +
     '<button type="button" data-act="scale" class="scale-chip"></button>' +
     '<button type="button" data-act="table" title="Every measurement with totals, ready to copy into a spreadsheet">' + ICONS.table + '<span>Measurements</span></button></div>';
+  for(const button of [...bar.querySelectorAll('[data-tool]'),...measureBar.querySelectorAll('[data-tool]')]){
+    const name=button.getAttribute('aria-label')||button.title.split(' (')[0];
+    const caption=document.createElement('span');caption.className='studio-tool-label';
+    caption.textContent=({select:'Select',text:'Text',pen:'Pen',highlight:'Highlight',callout:'Callout',rectangle:'Box',ellipse:'Ellipse',image:'Image',polyline:'Polyline',polygon:'Polygon',cloud:'Cloud',polylength:'Path',dimension:'Length',calibrate:'Set scale',area:'Area',angle:'Angle',radius:'Radius',count:'Count'})[button.dataset.tool]||name.split(':')[0];
+    const short=caption.textContent;
+    button.setAttribute('aria-label',short.toLowerCase()===name.toLowerCase()?name:short+' · '+name);
+    button.append(caption);
+  }
   const bars = [bar, measureBar], inBars = node => bars.some(b => b.contains(node));
   const propsBox = bar.querySelector('.markup-props'), hintBox = bar.querySelector('.markup-hint'), settings = bar.querySelector('.markup-second'), pictureInput = bar.querySelector('[data-picture]');
   const act = name => bar.querySelector('[data-act=' + name + ']') || measureBar.querySelector('[data-act=' + name + ']');
@@ -197,7 +208,7 @@ export function markupTools(host) {
     for (const one of bars) one.classList.toggle('drawing', tool !== 'select');      // while a tool is in hand, its guidance is never cut short
     const chip = act('scale');
     chip.disabled = !view || !sheet;
-    chip.textContent = !sheet ? 'Sheet scale' : sheet.scale ? 'Scale: ' + sheet.scale.label : 'Set the sheet scale';
+    chip.textContent = !sheet ? 'Sheet scale' : sheet.scale ? 'Scale: ' + sheet.scale.label : 'Set scale';
     chip.classList.toggle('unset', !!sheet && !sheet.scale);
     chip.title = sheet?.scale ? 'How distances on this sheet relate to real distances. Click to change it.' : 'This sheet has no scale yet, so measurements read inches on the paper. Click to set it.';
     act('table').disabled = !view || !sheet;
@@ -205,7 +216,8 @@ export function markupTools(host) {
     showHint();
     const key = one ? keyOf(one) : rows.length ? '' : tool !== 'select' ? toolKey() : '';
     const shown = one ? propsOf(one) : rows.length ? rows.map(propsOf).reduce((a, b) => a.filter(k => b.includes(k))).filter(k => !['label', 'unit'].includes(k)) : PROPS[key];
-    if (!shown) { if (shownProps) { shownProps = ''; propsBox.replaceChildren(); } return; }
+    const context=JSON.stringify([view?.review,view?.doc,view?.page,tool,rows.map(m=>m.id)]);
+    if (!shown) { if (shownProps) { shownProps = ''; propsBox.replaceChildren(); } shelf(context);return; }
     const values = one || rows[0] || {...styleFor(key), text: labels[key] || ''};
     const swatch = (field, value, label, on) => '<button type="button" class="swatch' + (value ? '' : ' none') + '" data-set="' + field + '" data-value="' + value + '" title="' + label + '" aria-label="' + label + '" aria-pressed="' + on + '" style="--swatch:' + (value || 'transparent') + '"></button>';
     const options = (list, value, words) => list.map(v => '<option value="' + v + '"' + (Number(value) === v ? ' selected' : '') + '>' + words(v) + '</option>').join('');
@@ -249,11 +261,21 @@ export function markupTools(host) {
     if (one && BOXED.includes(one.type)) html += '<button type="button" data-act="edit-text" title="Change the wording (or double-click the box)">Edit text</button>' +
       '<button type="button" data-act="add-arrow" title="Add an arrow from this box (or right-click it)">Add arrow</button>';
     else if (one && one.type === 'stamp' && !one.stamp) html += '<button type="button" data-act="edit-text" title="Change the wording (or double-click the stamp)">Edit text</button>';
-    if (html === shownProps) return;
+    if (one?.calibration) {
+      const label=host.esc(one.measure.drawing_scale);
+      html='<span class="prop reading" title="This measurement uses its own calibration">Drawing: '+label+'</span>'+
+        (sheet.scale?'<button type="button" data-act="sheet-scale" title="Replace this drawing’s calibration with '+host.esc(sheet.scale.label)+'">Use sheet scale</button>':'')+html;
+    }
+    if (one && !BOXED.includes(one.type) && !one.measure)
+      html = '<button type="button" data-act="edit-note" title="Public note included in the PDF">'+(one.pdf_note ? 'Edit PDF note' : 'Add PDF note')+'</button>'+html;
+    if (html === shownProps) { shelf(context);return; }
+    const newTextAction = html.includes('data-act="edit-text"') && !shownProps?.includes('data-act="edit-text"');
     const held = propsBox.contains(document.activeElement) ? document.activeElement : null;
     const again = held && (held.dataset.set ? '[data-set="' + held.dataset.set + '"]' : '') + (held.dataset.value !== undefined ? '[data-value="' + held.dataset.value + '"]' : '') + (held.dataset.act ? '[data-act="' + held.dataset.act + '"]' : '') + (held.dataset.highlighter ? '[data-highlighter="' + held.dataset.highlighter + '"]' : '');
     shownProps = html;
     propsBox.innerHTML = html;
+    shelf(context,true);
+    if(newTextAction)settings.scrollLeft=0;
     if (again) propsBox.querySelector(again)?.focus({preventScroll: true});
   }
 
@@ -265,6 +287,7 @@ export function markupTools(host) {
     if (!PLACED.includes(next)) placing = null;
     if (next !== 'tip') tipFor = '';
     tool = next; sticky = keep;
+    document.dispatchEvent(new CustomEvent('markzero-tool',{detail:{tool:next}}));
     if (boxing && next !== 'select') setBoxing(false);
     if (next !== 'select') host.cancelPin();
     if (!['select', 'tip'].includes(next)) setSelection([]);
@@ -288,7 +311,9 @@ export function markupTools(host) {
         if (s.a) node.setAttribute('transform', 'rotate(' + s.a + ' ' + s.x + ' ' + s.y + ')');
         node.textContent = s.t;
       } else {
-        node = el('image', {x: s.x, y: s.y, width: s.w, height: s.h, opacity: s.o, preserveAspectRatio: 'none', href: '/stamp/' + encodeURIComponent(s.stamp)});
+        const cx=s.x+s.w/2,cy=s.y+s.h/2,w=s.a%180?s.h:s.w,h=s.a%180?s.w:s.h;
+        node = el('image', {x: cx-w/2, y: cy-h/2, width:w, height:h, opacity: s.o, preserveAspectRatio: 'none', href: '/stamp/' + encodeURIComponent(s.stamp)});
+        if(s.a)node.setAttribute('transform','rotate('+s.a+' '+cx+' '+cy+')');
       }
       nodes.push([node, s]);
     }
@@ -309,15 +334,43 @@ export function markupTools(host) {
   }
   function draw(m, onTop = false) {
     // Put a markup on the sheet at its place in the stack. onTop skips the search when the caller draws from the bottom up.
-    groupOf(m.id)?.remove();
+    const oldGroup=groupOf(m.id), focused=oldGroup&&document.activeElement===oldGroup;
+    oldGroup?.remove();
     const shapes = m.shapes || [], tint = shapes.length > 0 && shapes.every(s => s.blend);
     const group = el('g', {'data-id': m.id, class: 'markup' + (selection.has(m.id) ? ' selected' : '') + (m.comment && m.comment === host.currentComment() ? ' linked' : '')});
+    const name=({Text:'Sticky note',StrikeOut:'Strike through',Squiggly:'Wavy underline'})[m.variant]||m.variant||m.type;
+    const description=[name,m.text||m.label||m.author||m.id,m.measure?readingOf(m):'',m.comment?'Comment '+m.comment:''].filter(Boolean).join(' · ');
+    group.setAttribute('role','button');
+    group.setAttribute('aria-label',description);
+    group.setAttribute('aria-pressed',String(selection.has(m.id)));
+    group.setAttribute('tabindex',oldGroup?.getAttribute('tabindex')??(over.querySelector('g.markup[tabindex="0"]')?'-1':'0'));
+    group.addEventListener('keydown',e=>{
+      if(tool!=='select'||e.ctrlKey||e.metaKey||e.altKey||e.isComposing)return;
+      const sel=selection.has(m.id);
+      if(e.key===' '||e.key==='Enter'&&!sel){
+        e.preventDefault();e.stopPropagation();
+        if(e.shiftKey)togglePart(m.id);else if(sel)setSelection([]);else justThis(m.id);
+        if(group.isConnected)group.focus({preventScroll:true});
+      }else if(!selection.size&&['ArrowRight','ArrowDown','ArrowLeft','ArrowUp'].includes(e.key)){
+        const all=[...over.querySelectorAll('g.markup')];
+        const step=e.key==='ArrowLeft'||e.key==='ArrowUp'?-1:1;
+        const next=all[(all.indexOf(group)+step+all.length)%all.length];
+        e.preventDefault();e.stopPropagation();
+        group.setAttribute('tabindex','-1');next.setAttribute('tabindex','0');next.focus();
+      }
+    });
     // A highlight tints whatever lies under it, the sheet and other markups alike, as it does in the exported PDF.
     // The setting sits on the markup's own group: inside a group that glows or fades it would reach no further than that group.
     if (tint) group.style.mixBlendMode = 'multiply';
     const reach = Math.max((COARSE.matches ? 22 : 10) / scale(), 3), hits = [];
     // A text box, stamp or picture is picked anywhere inside its box. Its arrows and outline lie on top of that.
     if (m.rect && (BOXED.includes(m.type) || PLACED.includes(m.type))) hits.push(el('rect', {x: m.rect[0] * view.w, y: m.rect[1] * view.h, width: (m.rect[2] - m.rect[0]) * view.w, height: (m.rect[3] - m.rect[1]) * view.h, class: 'hit', fill: 'transparent', 'pointer-events': 'all'}));
+    // An underline, strikeout or squiggle belongs to the entire word, not
+    // only a one-point stroke. Keep each line's rotated hit area separate.
+    if(m.variant&&m.quads)for(const q of m.quads){
+      const points=[0,2,4,6].map(i=>q[i]*view.w+','+q[i+1]*view.h).join(' ');
+      hits.push(el('polygon',{class:'hit',points,fill:'transparent','pointer-events':'all'}));
+    }
     for (const [node, s] of shapeNodes(shapes)) {
       if (s.blend && !tint) node.style.mixBlendMode = 'multiply';
       if (s.p) node.dataset.part = s.p;             // one arrow of a callout, so it can be hidden while it is drawn afresh
@@ -329,6 +382,7 @@ export function markupTools(host) {
     }
     group.append(...hits);
     over.insertBefore(group, onTop ? draftLayer : above(m));
+    if(focused)group.focus({preventScroll:true});
     drawTab(m);
   }
   function drawTab(m) {
@@ -344,7 +398,9 @@ export function markupTools(host) {
     tabs.lastElementChild.dataset.markup = m.id;
   }
   function erase(id) {
-    groupOf(id)?.remove();
+    const removed=groupOf(id),first=removed?.getAttribute('tabindex')==='0';
+    removed?.remove();
+    if(first)over?.querySelector('g.markup')?.setAttribute('tabindex','0');
     tabs?.querySelector('[data-markup="' + CSS.escape(id) + '"]')?.remove();
     arrows.delete(id); boxless.delete(id);
     if (selection.delete(id)) host.changed();
@@ -377,7 +433,7 @@ export function markupTools(host) {
     if (!pickLayer) return;
     pickLayer.replaceChildren();
     const rows = visible ? chosenRows() : [];
-    const s = scale(), size = (COARSE.matches ? 22 : 9) / s, pad = 3 / s;
+    const s = scale(), size = (COARSE.matches ? 11 : 8) / s, pad = 3 / s;
     for (const m of rows) {
       const g = preview?.get(m.id) || geometryOf(m), bare = boxless.has(m.id), picked = arrows.get(m.id);
       // A callout whose arrows alone are selected shows no frame around its text box.
@@ -390,12 +446,27 @@ export function markupTools(host) {
         for (const i of picked || []) if (g.tips?.[i]) pickLayer.append(el('circle', {class: 'pick-handle on still', cx: g.tips[i][0] * view.w, cy: g.tips[i][1] * view.h, r: size / 2, 'stroke-width': 1.2 / s}));
         continue;
       }
+      const [l,t,r,b]=boxOf(g,true);
+      const width=(r-l)*view.w*s, height=(b-t)*view.h*s;
+      const room=COARSE.matches?58:29;
       for (const h of handlesFor({...m, ...g})) {
+        // Omit only the redundant edge handles when they would obscure the selection.
+        if((width<room&&(h.key==='n'||h.key==='s')) || (height<room&&(h.key==='w'||h.key==='e')))continue;
         const tip = h.key.startsWith('tip') ? Number(h.key.slice(3)) : -1;
         if (bare && tip < 0) continue;
         const node = h.round ? el('circle', {cx: h.x * view.w, cy: h.y * view.h, r: h.ring ? h.ring + 2 / s : size / 2}) : el('rect', {x: h.x * view.w - size / 2, y: h.y * view.h - size / 2, width: size, height: size});
+        if(!h.round)node.setAttribute('rx',2.5/s);
         node.setAttribute('class', 'pick-handle' + (h.ring ? ' ring' : '') + (picked?.has(tip) ? ' on' : '')); node.setAttribute('stroke-width', (h.ring ? 1.6 : 1.2) / s); node.dataset.handle = h.key;
         node.style.cursor = {n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize'}[h.key] || 'move';
+        if(COARSE.matches){
+          // A larger invisible target preserves finger precision without covering the ink.
+          // At small scales leave the middle of the box free for dragging.
+          const rx=(h.round?14:Math.min(14,Math.max(7,width*.31)))/s;
+          const ry=(h.round?14:Math.min(14,Math.max(7,height*.31)))/s;
+          const hit=el('ellipse',{class:'pick-handle pick-hit',cx:h.x*view.w,cy:h.y*view.h,rx,ry});
+          hit.dataset.handle=h.key;hit.style.cursor=node.style.cursor;
+          pickLayer.append(hit);
+        }
         pickLayer.append(node);
       }
     }
@@ -404,7 +475,26 @@ export function markupTools(host) {
   const allArrows = ids => new Map([...ids].map(id => [id, Array.from({length: tipCount(items.get(id))}, (_, i) => i)]));
   const picks = () => ({tips: new Map([...arrows].map(([id, set]) => [id, new Set(set)])), bare: new Set(boxless)});      // a copy to change and hand back
   const pickKey = () => JSON.stringify([[...selection].sort(), [...arrows].map(([id, set]) => [id, [...set].sort()]).sort(), [...boxless].sort()]);
-  function setSelection(ids, {tips = null, bare = null} = {}) {
+  function updateSelectionTools(changed) {
+    // The inspector and tool rows resize the scrollport. Keep the selected
+    // drawing stationary where possible, and in view when the page fits.
+    // Only move the page's scrollport, never the app or its side panels.
+    const area = paper?.closest('#scroll');
+    const target = changed && selection.size === 1 && area ? groupOf(selection.values().next().value) : null;
+    const start = target?.getBoundingClientRect();
+    refreshBar();
+    if (changed) host.changed();
+    if (!start || !target.isConnected || !area.isConnected) return;
+    const box = area.getBoundingClientRect(), end = target.getBoundingClientRect();
+    const shift = (left, right, origin, min, max) => {
+      const delta = left - origin;
+      if (right - left > max - min - 32) return delta;
+      return Math.max(right - max + 16, Math.min(delta, left - min - 16));
+    };
+    area.scrollLeft += shift(end.left, end.right, start.left, box.left, box.right);
+    area.scrollTop += shift(end.top, end.bottom, start.top, box.top, box.bottom);
+  }
+  function setSelection(ids, {tips = null, bare = null, holdTools = false} = {}) {
     /* Select these markups. tips maps a callout's id to the numbers of its arrows that are selected with it, and
        bare names the callouts whose arrows alone are selected. Left out, a callout is selected by its text box:
        dragging it then leaves its arrows pointing where they did. */
@@ -418,11 +508,17 @@ export function markupTools(host) {
     selection = next; arrows = nextArrows; boxless = nextBare;
     if (nudgeBase && before !== pickKey()) flushNudge();
     if (!over) return;
-    for (const g of over.querySelectorAll(':scope > g.markup')) g.classList.toggle('selected', selection.has(g.dataset.id));
-    drawSelection(); refreshBar();
-    if (!same) host.changed();
+    const entry=selection.values().next().value;
+    for (const g of over.querySelectorAll(':scope > g.markup')){
+      const on=selection.has(g.dataset.id);
+      g.classList.toggle('selected',on);g.setAttribute('aria-pressed',String(on));
+      if(entry)g.setAttribute('tabindex',entry===g.dataset.id?'0':'-1');
+    }
+    drawSelection();
+    if (!holdTools) updateSelectionTools(!same);
   }
-  const justThis = (id, tip = -1) => tip < 0 ? setSelection([id]) : setSelection([id], {tips: new Map([[id, [tip]]]), bare: new Set([id])});
+  const justThis = (id, tip = -1, holdTools = false) =>
+    setSelection([id], tip < 0 ? {holdTools} : {holdTools, tips: new Map([[id, [tip]]]), bare: new Set([id])});
   function togglePart(id, tip = -1) {
     // Add one markup, or one arrow of a callout, to the selection, or take it out again.
     const held = picks(), ids = new Set(selection);
@@ -770,10 +866,12 @@ export function markupTools(host) {
       if (!first) pressed = handle ? null : {id, x: e.clientX, y: e.clientY, time: e.timeStamp};
       // A press on something already selected drags the whole selection. Otherwise it takes just that markup, or just that arrow.
       const has = selection.has(id) && (tip < 0 ? !boxless.has(id) : !!arrows.get(id)?.has(tip)), among = has && heldCount() > 1;
-      if (!handle && !has) justThis(id, tip);
+      // Never resize the page under an active drag. A toolbar appearing
+      // between pointerdown and pointerup changes both hit tests and deltas.
+      const heldTools = !handle && !has;
+      if (heldTools) justThis(id, tip, true);
       const ids = handle ? [id] : [...selection];
-      // The drag starts from where the pointer is on the sheet once the selection has settled.
-      drag = {ids, handle: grip || 'move', start: at(e), from: new Map(ids.map(each => [each, geometryOf(items.get(each))])), now: null, moved: false, only: among && !handle ? {id, tip} : null};
+      drag = {ids, heldTools, handle: grip || 'move', start: p, from: new Map(ids.map(each => [each, geometryOf(items.get(each))])), now: null, moved: false, only: among && !handle ? {id, tip} : null};
       over.setPointerCapture(e.pointerId);
       return;
     }
@@ -895,6 +993,7 @@ export function markupTools(host) {
     if (over?.hasPointerCapture?.(e.pointerId)) over.releasePointerCapture(e.pointerId);
     if (drag) {
       const d = drag; drag = null;
+      if (d.heldTools) updateSelectionTools(true);
       // What the drag showed stays until the saved drawing takes its place, so nothing jumps back for a moment.
       const tidy = () => { for (const id of d.ids) groupOf(id)?.classList.remove('reshaping', 'rerouting'); tabs?.classList.remove('moving'); if (over && !drag) showDraft(); };
       if (!d.moved || !d.now) {
@@ -967,6 +1066,7 @@ export function markupTools(host) {
 
   // --- selecting several, and the right-click menu -------------------------------------------------------------
   function onSheetDown(e) {
+    if(e.target.closest?.(".textLayer,.studio-fields,.redaction-preview,.signature-placing"))return;
     tap = null;
     if (e.button === 0) rightDown = false;
     if (host.pinning() || !visible || e.target.closest('.pin,.markup-editor,#live-marker')) return;
@@ -1061,8 +1161,15 @@ export function markupTools(host) {
     area.placeholder = 'Type, then click away to place it';
     area.value = existing ? existing.text : '';
     Object.assign(area.style, {left: r[0] * 100 + '%', top: r[1] * 100 + '%', width: (r[2] - r[0]) * 100 + '%', fontSize: fields.size * s + 'px', padding: 3 * s + 'px', color: fields.color, background: fields.fill || '#ffffff'});
-    const floor = existing?.fit === false ? (r[3] - r[1]) * paper.clientHeight : 0;      // a box sized by hand keeps its height
-    const grow = () => { area.style.height = 'auto'; area.style.height = Math.max(area.scrollHeight, fields.size * 1.2 * s + 6 * s, floor) + 2 + 'px'; };
+    const magnified=COARSE.matches||existing?.variant==='Text'||fields.size*s<12;
+    if(magnified){
+      const width=Math.min(Math.max(242,(r[2]-r[0])*paper.clientWidth),paper.clientWidth,Math.max(120,innerWidth-36));
+      Object.assign(area.style, {width: width + 'px', left: Math.max(0,Math.min(paper.clientWidth - width - 6, r[0] * paper.clientWidth)) + 'px',
+        fontSize: '16px', padding: '10px 12px', maxHeight: 'min(210px,30dvh)',overflow:'auto',background:'var(--surface)',color:'var(--ink)'});
+      area.classList.add('legible');
+    }
+    const floor = !magnified&&existing?.fit === false ? (r[3] - r[1]) * paper.clientHeight : 0;      // a box sized by hand keeps its height
+    const grow = () => { area.style.height = 'auto'; area.style.height = Math.max(area.scrollHeight, magnified?40:fields.size * 1.2 * s + 6 * s, floor) + 2 + 'px'; };
     editor = area; editor.fields = fields; editor.existing = existing || null;
     paper.append(area);
     grow(); area.addEventListener('input', grow);
@@ -1072,20 +1179,60 @@ export function markupTools(host) {
       else if (ev.key === 'Enter' && (ev.ctrlKey || ev.metaKey)) { ev.preventDefault(); closeEditor(true); }
     });
     area.addEventListener('pointerdown', ev => ev.stopPropagation());
-    area.addEventListener('blur', () => { if (editor === area) closeEditor(true); });
+    if(COARSE.matches){
+      const actions=document.createElement('div');actions.className='edit-markup-actions';
+      actions.innerHTML='<strong>Markup text</strong><button type="button">Cancel</button><button type="button" class="primary">Done</button>';
+      actions.onpointerdown=e=>e.preventDefault();
+      actions.onclick=e=>{const button=e.target.closest('button');if(button)closeEditor(button.classList.contains('primary'))};
+      actions.addEventListener('focusout',e=>{if(editor===area&&e.relatedTarget!==area&&!actions.contains(e.relatedTarget))closeEditor(true)});
+      area.actions=actions;settings.append(actions);
+    }
+    area.addEventListener('blur', e=> { if (editor === area&&!area.actions?.contains(e.relatedTarget)) closeEditor(true); });
     if (existing) groupOf(existing.id)?.classList.add('editing');
-    requestAnimationFrame(() => { area.focus(); area.select(); });
+    requestAnimationFrame(()=>{
+      if(editor!==area)return;
+      area.focus();area.select();
+      if(magnified)area.scrollIntoView({block:'nearest',inline:'nearest'});
+    });
   }
   function closeEditor(save) {
     const area = editor;
     if (!area) return;
     editor = null;
     const {fields, existing} = area, text = area.value.trim();
-    area.remove();
+    area.actions?.remove();area.remove();
     if (existing) groupOf(existing.id)?.classList.remove('editing');
     if (!save || !text) { settle(); return; }
     if (existing) { if (text !== existing.text) commit([{kind: 'update', id: existing.id, changes: {text}}]).then(settle); else settle(); }
     else create({...fields, text}).then(row => { afterCreate(row); settle(); });
+  }
+  function editNote() {
+    const m=single();
+    if(!m || m.measure || BOXED.includes(m.type))return;
+    const page=here();
+    host.modal('PDF note','<form class="annotation-note"><label class="field">Note on this drawing'+
+      '<textarea name="note" rows="5" maxlength="8000" placeholder="What should the next reviewer know?"></textarea></label>'+
+      '<p class="hint">Anyone who receives the annotated PDF can read this note. It is separate from your workspace comments.</p>'+
+      '<p role="alert" hidden></p><div class="actions"><button type="button">Cancel</button><button class="primary" type="submit">Save note</button></div></form>');
+    const form=document.querySelector('.annotation-note'), note=form.elements.note;
+    note.value=m.pdf_note||'';note.focus();
+    form.querySelector('button').onclick=()=>host.closeModal();
+    form.onsubmit=async e=>{
+      e.preventDefault();
+      const value=note.value.trim(), error=form.querySelector('[role=alert]');
+      if (value===(m.pdf_note||'')){host.closeModal();return}
+      const button=form.querySelector('[type=submit]');
+      button.disabled=true;
+      const result=onScreen(page)&&await commit([{kind:'update',id:m.id,changes:now=>{
+        if (now.version!==m.version)throw Error('Drawing changed. Check the latest note first.');
+        return {pdf_note:value};
+      }}]);
+      if(!form.isConnected)return;
+      if(result?.length){host.closeModal();return}
+      button.disabled=false;
+      error.hidden=false;
+      error.textContent='Not saved. Copy this draft before you reopen the drawing to check for changes.';
+    };
   }
   function editText() {
     const m = single();
@@ -1237,7 +1384,7 @@ export function markupTools(host) {
        types or works in a card. combo says the keys are a Ctrl shortcut or the clipboard, not a plain key. */
     if (!view || !paper?.isConnected || menuOpen() || document.querySelector('dialog[open]')) return false;
     const field = document.activeElement;
-    if (!field || field === document.body || field === over) return true;
+    if (!field || field === document.body || over?.contains(field)) return true;
     // A pick list or color box in the markup toolbar chooses with plain keys and has no use for the rest, so undo still works after picking a line width.
     if (inBars(field) && field.matches('select,input[type=color]')) return combo;
     return !field.matches('input,select,textarea') && (inBars(field) || !!field.closest('.module[data-kind=bar]'));      // the sheet's own tool modules, wherever they are docked
@@ -1281,16 +1428,25 @@ export function markupTools(host) {
     form.onchange = () => { const q = ['pins', 'flatten'].filter(k => form.elements[k].checked).map(k => k + '=1'); link.href = base + (q.length ? '?' + q.join('&') : ''); };
     link.onclick = () => setTimeout(() => host.closeModal(), 200);
   }
+  function choose(id,toggle=false){
+    if(!view||(!visible&&id!=='select')||![...TOOLS,...MEASURES].some(t=>t[0]===id))return;
+    if(id==='stamp')return chooseStamp();
+    if(id==='image')return choosePicture();
+    setTool(toggle&&id===tool&&id!=='select'&&!sticky?'select':id,false);
+  }
   const onBarClick = e => {
     const b = e.target.closest('button'); if (!b || b.disabled) return;
     const d = b.dataset;
-    if (d.tool === 'stamp') chooseStamp();
-    else if (d.tool === 'image') choosePicture();
-    else if (d.tool) setTool(d.tool === tool && d.tool !== 'select' && !sticky ? 'select' : d.tool, false);
+    if(d.tool)choose(d.tool,true);
     else if (d.highlighter) { marker = d.highlighter === 'draw'; pref('highlight', d.highlighter); setTool('highlight', sticky); }
     else if (d.set === 'dashed') setProp('dashed', b.getAttribute('aria-pressed') !== 'true');
     else if (d.set) setProp(d.set, d.value);
     else if (d.act === 'edit-text') editText();
+    else if (d.act === 'edit-note') editNote();
+    else if (d.act === 'sheet-scale') {
+      const one=single();
+      if(one?.calibration&&sheet?.scale)commit([{kind:'update',id:one.id,changes:{calibration:null}}]);
+    }
     else if (d.act === 'add-arrow') { const m = single(); if (m) startTip(m.id); }
     else if (d.act === 'scale') { if (view && sheet) scaleDialog(host, sheetContext(), () => load()); }
     else if (d.act === 'table') { if (view && sheet) measurementsDialog(host, sheetContext()); }
@@ -1313,6 +1469,7 @@ export function markupTools(host) {
     });
     one.addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.matches('input[data-set]')) { e.preventDefault(); e.target.blur(); over?.focus({preventScroll: true}); } });
   }
+  const shelf=toolShelf({host,bars,properties:propsBox,apply:onBarClick,change:setProp});
   function applyVisible() {
     for (const layer of [over, tabs]) if (layer) layer.style.display = visible ? '' : 'none';
     if (!visible && selection.size) { selection = new Set(); arrows = new Map(); boxless = new Set(); host.changed(); }
@@ -1359,6 +1516,11 @@ export function markupTools(host) {
     // Undo takes back the latest change of this sheet's markups, and after those the latest change to the pages.
     if (mod && k === 'z') { host.undoRedo(e.shiftKey); return true; }
     if (mod && k === 'y') { host.undoRedo(true); return true; }
+    if(mod&&k==='a'&&document.body.dataset.surface==='read'){
+      const text=paper?.querySelector('.textLayer:not(.without-text)');
+      if(!text)return false;
+      getSelection().selectAllChildren(text);return true;
+    }
     if (mod && k === 'a' && visible) { selectAll(); return true; }
     if (mod && k === 'd' && visible && selection.size) { duplicate(); return true; }
     if (mod && k === 'v') inPlace = e.shiftKey;      // with Shift, the paste that follows keeps the copied place
@@ -1417,7 +1579,13 @@ export function markupTools(host) {
     over.addEventListener('pointerdown', onDown);
     over.addEventListener('pointermove', onMove);
     over.addEventListener('pointerup', onUp);
-    over.addEventListener('pointercancel', () => { drag = null; if (draft && draft.kind !== 'clicks') draft = null; redrawAll(); showDraft(); settle(); });
+    over.addEventListener('pointercancel', () => {
+      const heldTools = drag?.heldTools; drag = null;
+      if (draft && draft.kind !== 'clicks') draft = null;
+      redrawAll(); showDraft();
+      if (heldTools) updateSelectionTools(true);
+      settle();
+    });
     paper.addEventListener('dblclick', onDouble);
     paper.addEventListener('pointerdown', onSheetDown);
     paper.addEventListener('pointermove', onSheetMove);
@@ -1468,7 +1636,9 @@ export function markupTools(host) {
   }
 
   return {
-    bar, measureBar, mount, detach, setTool, refresh: refreshBar, exportDialog,
+    bar, measureBar, mount, detach, setTool, refresh: refreshBar, exportDialog, create,
+    choose,commands:()=>[...TOOLS,...MEASURES].map(([id,name,key])=>({id,name:name.split(':')[0],key,measure:MEASURE_TYPES.includes(id)})),
+    currentTool:()=>tool,deselect:()=>setSelection([]),
     // The general tools along the top of the screen work the markups of the open sheet through these.
     undo, redo,
     canUndo: () => !!view && !!history.undo.length && !saving,
@@ -1496,6 +1666,7 @@ export function markupTools(host) {
     },
     sync(next) { const changed = revision !== null && next !== revision; revision = next; if (changed && view && over?.isConnected) load(); },
     busy: () => !!(engaged() || saving || tool !== 'select' || menuOpen()),
+    finishEditor: () => {if(!editor)return false;closeEditor(true);return true},
     unsaved: () => !!(editor && editor.value.trim()),
     selectedId: () => selection.size === 1 ? [...selection][0] : '',
     selectedIds: () => [...selection],

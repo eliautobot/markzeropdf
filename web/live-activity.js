@@ -1,3 +1,4 @@
+import {icon} from './icons.js';
 const $=id=>document.getElementById(id);
 const labels={
   source_read:'Read sheet or source',source_get:'Inspect document',source_native:'Inspect PDF annotations',scan_pdf:'Scan PDF',
@@ -25,7 +26,7 @@ const phases={working:'Working',thinking:'Analyzing',viewed:'Viewed',preview:'Pr
 const title=e=>labels[e.op]||e.op.replace(/[._]/g,' ');
 const active=e=>e&&['working','thinking','draft','preview'].includes(e.phase)&&Date.now()-e.at<120000;
 const visible=e=>e&&(active(e)||Date.now()-e.at<12000);
-const place=t=>[t.review,t.doc,t.page?'p. '+t.page:'',t.comment].filter(Boolean).join(' / ')||t.project||'Workspace';
+const defaultPlace=t=>[t.review,t.doc,t.page?'p. '+t.page:'',t.comment].filter(Boolean).join(' / ')||t.project||'Workspace';
 
 // Keep live work visible in an open chat. Only a deliberate click opens a closed chat.
 export function activityCard(openChat){
@@ -50,29 +51,32 @@ export function activityCard(openChat){
   }
   summary.onclick=()=>{
     if(!body.hidden){contract();return}
-    collapsed=false;manual=!recent;render()
+    collapsed=false;manual=true;render()
   };
   toggle.onclick=()=>{
     if(expanded()){contract();return}
-    openChat();collapsed=false;manual=!recent;render();summary.focus({preventScroll:true})
+    openChat();collapsed=false;manual=true;render();summary.focus({preventScroll:true})
   };
   // The assistant can be opened, closed, or switched to Advanced without using Live.
   const observer=new MutationObserver(syncToggle);
   for(const element of [assistant,$('assistant-chat'),rail])observer.observe(element,{attributes:true,attributeFilter:['hidden']});
   return {
     recent(value){
-      if(!recent&&value)manual=false;
+      if(!recent&&value&&!manual){
+        // On compact screens never cover the answer or its approval buttons
+        // with an expanded activity card unless the user opened it.
+        collapsed=assistant.clientWidth<520;
+      }
       recent=!!value;render()
     }
   }
 }
 
-export function liveActivity({reveal,decorate,blocked,openChat}){
+export function liveActivity({reveal,decorate,blocked,openChat,place=defaultPlace}){
   const toggle=$('live-toggle'),panel=$('live-panel'),picker=$('live-agent'),log=$('live-history');
   let instance='',cursor=0,following=localStorage.getItem('review.live.follow')!=='off',chosen='',locked='',current=null;
   const card=activityCard(openChat);
   let online=true,started=false,running=false,requested=0,done=0,forced=false,retryTimer=0,clock=0,history=[],latest=new Map();
-  let settled=false;      // this window was opened for something of its own: what agents did before then does not move it
   const status=(v)=>{$('live-status').textContent=v};
   function tick(){
     const pulsing=online&&active(current);
@@ -81,6 +85,22 @@ export function liveActivity({reveal,decorate,blocked,openChat}){
     $('live-phase').textContent=!online?'Reconnecting':current?(pulsing||!['working','thinking','draft','preview'].includes(current.phase)?phases[current.phase]:'Last observed'):'Idle';
     $('live-pause').textContent=following?'Pause follow':'Resume follow';
     card.recent(visible(current));
+    const transport=$('agent-transport');
+    if(transport){
+      const pause=$('agent-follow'),inspect=$('agent-activity');
+      transport.hidden=!visible(current)&&following;
+      if(!transport.hidden){
+        if(transport.dataset.follow!==String(following)){
+          transport.dataset.follow=String(following);
+          pause.setAttribute('aria-label',following?'Pause follow':'Resume follow');
+          pause.title=following?'Pause agent navigation':'Resume agent navigation';
+          pause.innerHTML=icon(following?'pause':'play')+'<span>'+(following?'Pause':'Resume')+'</span>';
+        }
+        const name=following?(current?.label||'Agent'):'Follow paused';
+        if(inspect.lastChild.textContent!==name)inspect.lastChild.textContent=name;
+        inspect.title=following?'Following '+name+' · Show activity':'Open agent activity';
+      }
+    }
     toggle.classList.toggle('live-recent',!!visible(current));
     toggle.title=visible(current)?current.label+' · '+title(current)+' · '+$('live-phase').textContent:'Open agent activity in the assistant';
     if(!panel.hidden&&current)$('live-when').textContent=new Date(current.at).toLocaleTimeString([],{hour:'2-digit',minute:'2-digit',second:'2-digit'});
@@ -101,14 +121,12 @@ export function liveActivity({reveal,decorate,blocked,openChat}){
     else {status('');void pump()}
     tick()
   }
-  function show(e,manual=false,told=false){
+  function show(e,manual=false){
     current=e;requested++;forced=manual;
-    if(told)done=requested;       // named in the panel, without taking the window there
-
     $('live-who').textContent=e.label;$('live-action').textContent=title(e)+' · '+place(e.target);
     $('live-description').textContent=e.target.text||'';
     status(following||manual?'':'Following paused.');tick();
-    if((following||manual)&&!told)void pump()
+    if(following||manual)void pump()
   }
   async function pump(){
     if(running||done===requested||!current||(!following&&!forced)||!online||document.hidden)return;
@@ -130,11 +148,14 @@ export function liveActivity({reveal,decorate,blocked,openChat}){
   function consume(batch){
     if(batch.reset){
       if(instance!==batch.instance){locked='';chosen=''}
-      history=[];latest.clear();current=null;requested++;decorate(null);
+      history=[];latest.clear();current=null;locked='';forced=false;done=++requested;decorate(null);
       $('live-who').textContent='';$('live-description').textContent='';$('live-when').textContent='';$('live-action').textContent='Waiting for an agent.';status('');
     }
     instance=batch.instance;cursor=batch.cursor;
-    for(const e of batch.events){latest.set(e.agent,e);history.push(e)}
+    for(const e of batch.events){
+      if(!e.passive||!latest.has(e.agent))latest.set(e.agent,e);
+      history.push(e);
+    }
     history=history.slice(-160);
     if(batch.events.length||batch.reset){
       const cutoff=Date.now()-240000;
@@ -144,12 +165,14 @@ export function liveActivity({reveal,decorate,blocked,openChat}){
       picker.value=chosen;
       if($('live-details').open)fillLog()
     }
-    // The first answer tells where the agents already were. A window opened for something of its own hears it and stays.
-    const earlier=settled;settled=false;
-    if(!batch.events.length)return;
+    // A first poll, a restarted service or an expired cursor returns a snapshot,
+    // not new navigation requests. Keep these in History for deliberate replay.
+    if(batch.reset)return;
+    const moves=batch.events.filter(e=>!e.passive);
+    if(!moves.length)return;
     const prev=latest.get(locked);
-    const next=chosen?latest.get(chosen):active(prev)?prev:batch.events.at(-1);
-    if(next&&next.seq!==current?.seq){locked=next.agent;show(next,false,earlier)}
+    const next=chosen?moves.slice().reverse().find(e=>e.agent===chosen):active(prev)&&!prev.passive?prev:moves.at(-1);
+    if(next&&next.seq!==current?.seq){locked=next.agent;show(next)}
   }
   async function poll(){
     clearTimeout(clock);
@@ -159,7 +182,7 @@ export function liveActivity({reveal,decorate,blocked,openChat}){
       const response=await fetch('/live-activity?after='+cursor+'&instance='+encodeURIComponent(instance),{cache:'no-store',signal:AbortSignal.timeout(5000)});
       if(!response.ok)throw Error('offline');
       const batch=await response.json();const reconnect=!online;online=true;consume(batch);toggle.dataset.ready='true';
-      if(reconnect&&current&&following&&visible(current)){requested++;void pump()}
+      if(reconnect&&current&&following&&visible(current)&&!batch.events.length&&done!==requested){requested++;void pump()}
       if(cursor<batch.latest)delay=0;
       if(!running&&done!==requested)void pump()
     }catch{online=false;decorate(null);delay=1600}
@@ -167,12 +190,17 @@ export function liveActivity({reveal,decorate,blocked,openChat}){
   }
 
   $('live-pause').onclick=()=>setFollow(!following);
+  // Studio can mount after the legacy activity panel initializes.
+  document.addEventListener('click',e=>{
+    if(e.target.closest('#agent-follow'))setFollow(!following);
+    if(e.target.closest('#agent-activity')){if(!toggle.getAttribute('aria-expanded')||toggle.getAttribute('aria-expanded')==='false')toggle.click();else openChat()}
+  });
   picker.onchange=()=>{chosen=picker.value;const e=chosen?latest.get(chosen):history.at(-1);if(e){locked=e.agent;show(e,true)}};
   $('live-details').ontoggle=()=>{if($('live-details').open)fillLog()};
   log.onclick=event=>{const seq=Number(event.target.closest('button')?.dataset.seq),e=history.find(x=>x.seq===seq);if(e){setFollow(false);show(e,true)}};
   tick();
   return {
-    start(own=false){if(!started){started=true;settled=own;void poll()}},
+    start(){if(!started){started=true;void poll()}},
     allowsNavigation(agent){return following&&(!chosen||chosen===agent)&&(!active(current)||current.agent===agent)&&!blocked()},
     repaint(){if(online&&visible(current)&&done===requested&&(following||forced))decorate(current)},
   }

@@ -54,6 +54,22 @@ def _positive(value, name, low, high):
 
 # --- scales ---------------------------------------------------------------------------------------------------
 
+def drawing_scale(raw):
+    """One annotation's scale, expressed per displayed inch on each axis."""
+    if not isinstance(raw,dict) or set(raw)!={"unit","x","y"}:
+        raise Problem("A drawing calibration requires unit, x and y.")
+    unit=raw["unit"]
+    if not isinstance(unit,str) or unit not in LENGTH:
+        raise Problem("Use a supported length unit for drawing calibration.")
+    x=_positive(raw["x"],"x",1e-9,1e12)
+    y=_positive(raw["y"],"y",1e-9,1e12)
+    if not 1e-6 <= x/y <= 1e6:
+        raise Problem("Unsupported difference between the two measurement axes.")
+    label=f"1 in = {x:.6g} {unit}"
+    if not math.isclose(x,y,rel_tol=1e-7):label+=f" · vertical {y:.6g} {unit}"
+    return dict(unit=unit, per_point=x/72, exaggeration=x/y, label=label, method="drawing")
+
+
 def scale_record(raw, width, height):
     """Check a requested scale for a page of width by height points and return the record to store."""
     raw = dict(store.obj(raw))
@@ -117,7 +133,7 @@ def scale_label(scale):
         per_inch = float("%.5g" % (scale["per_point"] * 72))             # five figures are plenty for a picked distance
         text = "1 in = " + number(per_inch) + " " + scale["unit"] + " (calibrated)"
     if scale["exaggeration"] != 1:
-        text += ", vertical ×" + number(scale["exaggeration"])
+        text += (", horizontal ×" if scale.get("swap_axes") else ", vertical ×") + number(scale["exaggeration"])
     return text
 
 
@@ -263,7 +279,7 @@ def read(markup, width, height, scale=None):
     sheet = scale or UNSCALED
     per = sheet["per_point"]
     stretch = sheet.get("exaggeration") or 1.0
-    real = [(x * per, y * per / stretch) for x, y in points]            # the same points in the sheet's own unit
+    real = [(x * per / stretch,y * per) if sheet.get("swap_axes") else (x * per, y * per / stretch) for x, y in points]            # the same points in the sheet's own unit
     if kind == "angle":
         value = angle_between(*real)
         return dict(kind="angle", value=round(value, 6), unit="deg", text=amount(value, "deg", places), scaled=True)

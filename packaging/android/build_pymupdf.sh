@@ -10,7 +10,7 @@
 #   * a pkg-config that finds nothing, so MuPDF never takes a library of the build computer;
 #   * two MuPDF source fixes: fonts embedded as C (no objcopy when cross-compiling) and temporary files under $TMPDIR
 #     (Android has no /tmp);
-#   * no Tesseract (MarkZeroPDF does no OCR).
+#   * Tesseract and Leptonica from the pinned MuPDF tree for offline OCR.
 # The wheel is then stripped, gets libc++_shared.so beside the MuPDF libraries, and is tagged android_<api>_<abi>.
 # (cibuildwheel's Android platform cannot build PyMuPDF yet: neither pipcl nor MuPDF's mupdfwrap has an Android branch.)
 set -euo pipefail
@@ -23,7 +23,7 @@ case "$ABI" in
   *) echo "unknown ABI $ABI" >&2; exit 2 ;;
 esac
 OUT="$(abi_dir "$ABI")"
-if ls "$OUT"/pymupdf-"$PYMUPDF_VERSION"-*.whl >/dev/null 2>&1; then echo "PyMuPDF $PYMUPDF_VERSION for $ABI is already built."; exit 0; fi
+if ls "$OUT"/pymupdf-"$PYMUPDF_VERSION"-1ocr-*.whl >/dev/null 2>&1; then echo "PyMuPDF $PYMUPDF_VERSION for $ABI is already built."; exit 0; fi
 
 WORK="$CACHE/work/pymupdf-$ABI"
 VENV="$CACHE/venv-pymupdf"
@@ -94,7 +94,7 @@ export PIPCL_PYTHON_CONFIG="$WORK/tools/python-config" PIPCL_SHOW_ENV=0
 export USE_SONAME=no                       # plain libmupdf.so and libmupdfcpp.so
 export AUDITWHEEL_PLAT="$PLAT"             # pipcl takes the wheel's platform tag from this
 export PYMUPDF_SETUP_MUPDF_BUILD="$WORK/mupdf"
-export PYMUPDF_SETUP_MUPDF_TESSERACT=0
+export PYMUPDF_SETUP_MUPDF_TESSERACT=1
 export MAKEFLAGS="-j${JOBS:-$(nproc)}"
 export TMPDIR="$WORK/tmp"; mkdir -p "$TMPDIR"
 

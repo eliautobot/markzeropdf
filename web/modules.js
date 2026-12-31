@@ -5,6 +5,7 @@
    The arrangement is saved with the workspace. This page keeps a copy so the screen is right from the first
    moment, asks the service to save each change, and follows the saved arrangement when another window or an agent
    changes it. On a phone the modules stack in one fixed order; they can still be collapsed and hidden there. */
+import {COMPACT_QUERY} from './touch.js';
 import {showMenu} from './markup-menu.js';
 
 // The same modules, in the same order, as layout.py. kind says how one lies when it has the room: a bar of controls or a panel.
@@ -62,7 +63,7 @@ function tidy(raw) {
 export function moduleDock({api, pref, flash}) {
   const app = document.getElementById('workspace'), parts = document.getElementById('module-parts'), floats = document.getElementById('float-layer');
   const docks = Object.fromEntries([...ROWS, ...SIDES].map(area => [area, app.querySelector('.dock[data-area="' + area + '"]')]));
-  const phone = matchMedia('(max-width:760px), (max-height:500px) and (pointer:coarse)');      // PHONE_QUERY of touch.js
+  const phone = matchMedia(COMPACT_QUERY);
   const frames = new Map(), rowNodes = {top: [], bottom: []}, listeners = [];
   let layout = tidy(DEFAULT), revision = null, sheet = false, waiting = 0, chain = Promise.resolve(), move = null, quiet = false, carried = {id: '', at: 0};
   try { const kept = JSON.parse(pref('layout') || 'null'); if (kept) layout = tidy(kept); } catch { /* an unreadable copy: the default stands until the service answers */ }
@@ -90,8 +91,9 @@ export function moduleDock({api, pref, flash}) {
   }
 
   // --- where everything is ---------------------------------------------------------------------------------------
-  const visible = id => !layout.hidden.includes(id) && (sheet || !BY_ID[id].sheet);
-  const used = () => phone.matches ? {...layout, areas: PHONE, floating: {}} : layout;      // the arrangement on screen
+  let lens=null;
+  const visible = id => (lens ? lens.includes(id) : !layout.hidden.includes(id)) && (sheet || !BY_ID[id].sheet);
+  const used = () => lens ? {...layout,areas:{top:[lens.filter(v=>['markup','measure','comments'].includes(v))],bottom:[],left:lens.filter(v=>['filters','project','pages','pdf'].includes(v)),right:[]},floating:{}} : phone.matches ? {...layout, areas: PHONE, floating: {}} : layout;      // the arrangement on screen
   function where(id, from = layout) {
     for (const area of ROWS) for (const [row, ids] of from.areas[area].entries()) if (ids.includes(id)) return {area, row, index: ids.indexOf(id)};
     for (const area of SIDES) if (from.areas[area].includes(id)) return {area, index: from.areas[area].indexOf(id)};
@@ -114,7 +116,7 @@ export function moduleDock({api, pref, flash}) {
     for (const area of SIDES) fill(docks[area], nodes(use.areas[area]));
     fill(floats, nodes(Object.keys(use.floating)));
     for (const [id, frame] of frames) {
-      const {el, grip, title} = frame, spot = where(id, use), shut = layout.collapsed.includes(id), locked = layout.locked.includes(id);
+      const {el, grip, title} = frame, spot = where(id, use), shut = !lens && layout.collapsed.includes(id), locked = !!lens || layout.locked.includes(id);
       if (!placed.has(id) && el.parentElement !== parts) parts.append(el);          // out of sight, still in the page for the scripts that fill it
       el.dataset.area = placed.has(id) ? spot.area : 'none';
       el.classList.toggle('collapsed', shut); el.classList.toggle('locked', locked);
@@ -374,11 +376,13 @@ export function moduleDock({api, pref, flash}) {
   quiet = true; arrange(); quiet = false;
   return {
     body: id => frames.get(id).body,
+    // A simplified view never rewrites the user's saved expert arrangement.
+    present(ids){ if(JSON.stringify(lens)!==JSON.stringify(ids)){lens=ids;arrange();} },
     layout: () => copy(layout),
     onChange(heard) { listeners.push(heard); },
     sheetMode(on) { if (sheet !== !!on) { sheet = !!on; arrange(); } },
     shown: id => !layout.hidden.includes(id),                                          // not hidden, whether or not it is collapsed
-    open: id => visible(id) && !layout.collapsed.includes(id),                         // its tools are on screen
+    open: id => visible(id) && (!!lens || !layout.collapsed.includes(id)),                         // its tools are on screen
     show(id, on = true) { if (on && layout.collapsed.includes(id)) change({hidden: layout.hidden.filter(other => other !== id), collapsed: layout.collapsed.filter(other => other !== id)}); else toggle('hidden', id, !on); },
     sync(next) { if (next !== undefined && next !== revision && !waiting && !move?.started) load().catch(() => {}); },
     load, reset, menu: layoutMenu,

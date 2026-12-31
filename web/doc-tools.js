@@ -36,6 +36,20 @@ export function docTools(host) {
   const button = name => box.querySelector('[data-general="' + name + '"]');
   let stepping = false, saving = false;
 
+  // A second, compact view over the same history. Keep the queue and its
+  // disabled state here rather than reconstructing it in a responsive view.
+  const quickHistory=document.createElement('div');
+  quickHistory.className='quick-history';
+  quickHistory.setAttribute('role','region');
+  quickHistory.setAttribute('aria-label','Edit history');
+  for(const key of ['undo','redo']){
+    const b=document.createElement('button');
+    b.type='button';b.dataset.step=key;b.innerHTML=ICONS[key];
+    b.setAttribute('aria-label',key==='undo'?'Undo':'Redo');
+    b.disabled=true;
+    b.onclick=()=>step(key==='redo');
+    quickHistory.append(b);
+  }
   function refresh() {
     const where = host.current();
     box.hidden = !where;
@@ -48,11 +62,23 @@ export function docTools(host) {
     button('undo').title = (undo ? 'Undo ' + (m.canUndo() ? undo : '“' + undo + '”') : 'Nothing to undo') + ' (' + MOD + 'Z)';
     button('redo').disabled = !redo || busy;
     button('redo').title = (redo ? 'Redo ' + (m.canRedo() ? redo : '“' + redo + '”') : 'Nothing to redo') + ' (' + MOD + 'Y)';
+    for(const b of quickHistory.children){
+      const primary=button(b.dataset.step);
+      const command=document.querySelector('#header-actions [data-studio="'+b.dataset.step+'"]');
+      for(const control of [b,command]){
+        if(!control)continue;
+        if(control.disabled!==primary.disabled)control.disabled=primary.disabled;
+        if(control.title!==primary.title)control.title=primary.title;
+      }
+    }
     button('delete').disabled = !m.canDelete();
     const shown = m.shown(), eye = button('visible');
     eye.setAttribute('aria-pressed', String(shown)); eye.classList.toggle('off', !shown);
     eye.setAttribute('aria-label', shown ? 'Hide the markups' : 'Show the markups');
     eye.title = shown ? 'Hide the markups' : 'The markups are hidden. Click to show them.';
+    const visibility=document.querySelector('#header-actions [data-studio=toggle-marks] span');
+    const caption=shown?'Hide markups':'Show markups';
+    if(visibility&&visibility.textContent!==caption)visibility.textContent=caption;
     button('save').disabled = saving;
     button('save').querySelector('span').textContent = saving ? 'Saving…' : 'Save';
     button('save-menu').disabled = saving;
@@ -119,6 +145,7 @@ export function docTools(host) {
   }, true);
 
   return {
+    quickHistory,
     refresh, step,
     busy(on) { saving = !!on; refresh(); },
   };

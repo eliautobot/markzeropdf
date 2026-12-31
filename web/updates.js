@@ -37,15 +37,33 @@ export function updatesUI({api, esc, modal, flash}) {
 
   // ---- the notice ---------------------------------------------------------------------------------------------------
   function render() { renderBanner(); renderSettings(); }
+  // A release notice belongs to the library, not over a document. When
+  // reading, expose the very same actions beside Workspace settings.
+  function placeNotice() {
+    if (!banner) return;
+    const library = document.querySelector('body.home-open #portfolio .project-detail');
+    const panel = document.getElementById('header-actions');
+    const menu = document.querySelector('header .header-menu');
+    const slot = library || panel;
+    if (slot && banner.parentNode !== slot) {
+      if (library) library.prepend(banner);
+      else panel.insertBefore(banner, panel.querySelector(':scope > #setup'));
+    }
+    if (menu) {
+      const unread = !library && !banner.hidden;
+      menu.classList.toggle('release-notice', unread);
+      if (unread) menu.setAttribute('aria-describedby', 'release-message');
+      else if (menu.getAttribute('aria-describedby') === 'release-message') menu.removeAttribute('aria-describedby');
+    }
+  }
   function renderBanner() {
     const offer = last && last.enabled && last.newer && !dismissed(last.latest) && last.job?.state !== 'restarting';
     // A newer version waiting matters more than the news of the last update, which then is not shown.
     const show = offer || (updatedTo && !last?.newer && !dismissed('updated-' + updatedTo));
-    if (!show) { if (banner) banner.hidden = true; return; }
+    if (!show) { if (banner) banner.hidden = true; placeNotice(); return; }
     if (!banner) {
       banner = document.createElement('div');
       banner.id = 'update-banner'; banner.className = 'update-banner'; banner.setAttribute('role', 'status');
-      document.body.appendChild(banner);
     }
     if (offer) {
       banner.innerHTML = '<span class="update-dot" aria-hidden="true"></span><span>MarkZeroPDF <b>' + esc(last.latest) + '</b> is available.</span>' +
@@ -60,7 +78,9 @@ export function updatesUI({api, esc, modal, flash}) {
         '<button type="button" class="update-hide" data-update-hide aria-label="Close" title="Close">×</button>';
       banner.querySelector('[data-update-hide]').onclick = () => { write(DISMISS, JSON.stringify({version: 'updated-' + updatedTo, at: Date.now()})); renderBanner(); };
     }
+    banner.querySelector('span:not(.update-dot)').id = 'release-message';
     banner.hidden = false;
+    placeNotice();
   }
 
   // ---- release notes, written as Markdown on GitHub: headings, bullets and paragraphs are enough here ------------------
@@ -200,5 +220,5 @@ export function updatesUI({api, esc, modal, flash}) {
     setInterval(() => check(false), POLL);
   }
 
-  return {start, settings, open, check};
+  return {start, settings, open, check, placeNotice};
 }

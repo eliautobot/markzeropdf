@@ -8,7 +8,7 @@
 .touch-finish { display:none; gap:6px }
 
 /* A touch screen as the main pointer: room for a finger. */
-@media (pointer:coarse) {
+@media (pointer:coarse), (hover:none){
   .touch-only { display:inline-flex !important; align-items:center; gap:5px }
   .touch-finish:not([hidden]) { display:inline-flex }
   .markup-tools button, .markup-measure .markup-tools button, #general-tools button, .module-title, .cell-controls button,
@@ -22,11 +22,11 @@
 }
 
 /* A tablet held upright: the tabs scroll sideways instead of hiding behind the buttons. */
-@media (pointer:coarse) and (min-width:761px) { header nav { overflow-x:auto; scrollbar-width:none; min-width:0; flex:1 1 auto } }
+@media (pointer:coarse) and (min-width:761px), (hover:none) and (min-width:761px){ header nav { overflow-x:auto; scrollbar-width:none; min-width:0; flex:1 1 auto } }
 
 /* Phones (touch), upright or turned: the same query as PHONE_QUERY in touch.js. The sheet takes the screen; tools,
    comments and the header's buttons open on demand. A narrow window with a mouse keeps the layout it always had. */
-@media (max-width:760px) and (pointer:coarse), (max-height:500px) and (pointer:coarse) {
+@media (max-width:760px) and (pointer:coarse), (max-width:760px) and (hover:none), (max-height:500px) and (pointer:coarse), (max-height:500px) and (hover:none){
   .phone-only { display:flex !important }
   .header-menu { align-items:center; justify-content:center; min-width:44px; min-height:40px; font-size:20px; padding:0 10px }
   /* The Assistant and ☰ stay in the header; the other buttons are in the menu (touch.js moves them there). Nothing in

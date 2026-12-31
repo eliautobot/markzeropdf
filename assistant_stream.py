@@ -40,8 +40,9 @@ def events(response):
 
 def chat_completion(response, on_text):
     text, reasoning, calls = [], [], {}
-    finish = None
+    finish = usage = None
     for event in events(response):
+        if isinstance(event.get("usage"),dict):usage=event["usage"]
         if event.get("error"):
             raise Problem("The inference server interrupted its response.", 502)
         for choice in event.get("choices", []):
@@ -75,4 +76,6 @@ def chat_completion(response, on_text):
         call = calls[index]
         message["tool_calls"].append({"id": "".join(call["id"]), "type": "function",
                                       "function": {key: "".join(call[key]) for key in ("name", "arguments")}})
-    return {"choices": [{"message": message, "finish_reason": finish}]}
+    result={"choices":[{"message":message,"finish_reason":finish}]}
+    if usage is not None:result["usage"]=usage
+    return result

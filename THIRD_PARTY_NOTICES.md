@@ -66,3 +66,9 @@ the Windows installer.
 ChatGPT, the OpenAI API, the Claude API, ElevenLabs, TypeSafe JEV and any OpenAI-compatible server you connect are
 separate services with their own terms and prices. MarkZeroPDF contacts a service only after you connect it, and
 sends it only what the feature you use needs.
+
+### Inter (Latin variable font)
+Copyright 2016 The Inter Project Authors. Distributed unmodified under the SIL Open Font License 1.1; see web/vendor/Inter-LICENSE.txt.
+
+### Tesseract tessdata_fast — English
+Bundled eng.traineddata, copyright Hewlett Packard Company and Google Inc. Apache License 2.0. See web/vendor/tessdata/LICENSE and NOTICES.

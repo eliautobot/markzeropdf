@@ -27,7 +27,7 @@ body{margin:0;background:var(--bg);color:var(--ink);font:14px "Inter","Segoe UI"
 .chat-delivery{display:flex;justify-content:space-between;align-items:center;gap:8px;margin-top:5px;font-size:11px}
 .chat-delivery:empty{display:none}
 .chat-delivery button{padding:3px 8px;min-height:25px;font-size:12px}
-@media(pointer:coarse){.chat-delivery button{min-height:36px}}
+@media (pointer:coarse), (hover:none){.chat-delivery button{min-height:36px}}
 .card .cardnav{flex-wrap:wrap}
 .sheet .stage{isolation:isolate;--tray-width:clamp(286px,43%,660px)}
 .sheet .scroll{z-index:0}

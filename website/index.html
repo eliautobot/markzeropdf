@@ -3,19 +3,20 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>MarkZeroPDF · Plan review, built for the way engineers work</title>
-<meta name="description" content="Free, open-source plan review for civil engineers: mark up and measure PDFs, track every comment across 30/60/90% and final submittals, and talk to an AI assistant. Runs on your own computer.">
-<meta property="og:title" content="MarkZeroPDF · Plan review, built for the way engineers work">
-<meta property="og:description" content="Mark up plan sets, measure at scale, and track every comment from the 30% submittal to final, with an AI assistant you can talk to. Free and open source.">
+<title>MarkZeroPDF Studio · PDF markup and plan review</title>
+<meta name="description" content="Edit PDF annotations, work with forms, measure plans and track comments across revisions. Free and open source for Windows and Android. Optional AI tools.">
+<meta property="og:title" content="MarkZeroPDF Studio · PDF markup and plan review">
+<meta property="og:description" content="From a single PDF to final review. See the new workspace, editable PDF annotations, on-device OCR and agent approvals.">
 <meta property="og:image" content="https://markzeropdf.com/assets/img/poster.jpg">
 <meta property="og:url" content="https://markzeropdf.com/">
 <meta property="og:type" content="website">
 <link rel="canonical" href="https://markzeropdf.com/">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="favicon.ico">
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="style.css?v=0.1.0">
 </head>
 <body>
+<a class="skip" href="#features">Skip to features</a>
 <header class="nav" id="top">
   <a class="brand" href="#top"><img src="assets/img/logo.png" alt="" width="34" height="34"><span>MarkZero<b>PDF</b></span></a>
   <nav>
@@ -24,24 +25,85 @@
   </nav>
 </header>
 
+<main>
 <section class="hero">
   <img class="linework" src="assets/img/linework.svg" alt="" aria-hidden="true"><div class="veil"></div>
   <div class="wrap hero-inner">
-    <p class="eyebrow">Free &amp; open source · Windows app · Runs on your computer</p>
-    <h1>Plan review, built for the way <span>engineers</span> work.</h1>
-    <p class="lede">Mark up plan sets, measure at scale, and track every comment from the 30% submittal to final, with an AI assistant you can simply talk to.</p>
+    <p class="eyebrow">MarkZeroPDF Studio &nbsp;·&nbsp; Windows &amp; Android</p>
+    <h1>From a single PDF<br>to <span>final review.</span></h1>
+    <p class="lede">Edit existing markups, fill forms and measure plans. Track every comment from the first submittal to sign-off, on your own or with an AI assistant.</p>
     <div class="cta">
-      <a class="btn primary" href="https://github.com/eliautobot/markzeropdf/releases/latest">Download for Windows</a>
-      <a class="btn ghost" href="#trailer" data-play>▶ Watch the trailer</a>
+      <a class="btn primary" href="#download">Get MarkZeroPDF</a>
+      <a class="btn ghost" href="#trailer" data-play><span aria-hidden="true">▶</span> Watch the 5-minute tour</a>
     </div>
-    <p class="fine">Version 0.0.1 · AGPL-3.0 · No account, no cloud, no subscription</p>
+    <p class="fine">Version 0.1.0 &nbsp;·&nbsp; Free and open source &nbsp;·&nbsp; No account needed for PDF work</p>
     <figure class="player" id="trailer">
-      <video id="video" controls preload="metadata" playsinline poster="assets/img/ui-assistant.jpg">
+      <video id="video" controls preload="metadata" playsinline poster="assets/img/applied.jpg" aria-label="MarkZeroPDF Studio: from the first sheet to final review" aria-describedby="demo-note">
         <source src="assets/video/markzeropdf-trailer.mp4" type="video/mp4">
+        <track src="assets/video/captions.vtt" kind="captions" srclang="en" label="English">
+        <track src="assets/video/chapters.vtt" kind="chapters" srclang="en" label="Chapters">
+        <a href="assets/video/markzeropdf-trailer.mp4">Open the exhibition video</a>
       </video>
-      <button class="play" type="button" aria-label="Play the trailer" data-play><svg viewBox="0 0 24 24" width="34" height="34"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></button>
+      <button class="play" type="button" aria-label="Play the Studio walkthrough" data-play><svg viewBox="0 0 24 24" width="34" height="34"><path d="M8 5v14l11-7z" fill="currentColor"/></svg></button>
     </figure>
-    <p class="caption">A narrated tour, under three minutes. The project in the demo is fictional.</p>
+    <div class="movie-tools">
+      <div class="seek-row" hidden>
+        <div class="chapter-picker"><label for="chapter">Jump to</label>
+          <select id="chapter" aria-label="Jump to a video chapter"><option value="0.000">0:00 &nbsp; MarkZeroPDF Studio</option>
+<option value="6.267">0:06 &nbsp; A PDF workspace</option>
+<option value="16.267">0:16 &nbsp; Search and bookmarks</option>
+<option value="26.300">0:26 &nbsp; Existing PDF annotations</option>
+<option value="40.733">0:40 &nbsp; Organize and save</option>
+<option value="54.467">0:54 &nbsp; Forms and redacted copies</option>
+<option value="70.933">1:10 &nbsp; Local English OCR</option>
+<option value="80.167">1:20 &nbsp; Make it yours</option>
+<option value="92.600">1:32 &nbsp; Project phases</option>
+<option value="104.467">1:44 &nbsp; Inside a submittal</option>
+<option value="116.067">1:56 &nbsp; Mark up a plan</option>
+<option value="128.733">2:08 &nbsp; Reusable tool sets</option>
+<option value="137.700">2:17 &nbsp; Sheet scale and takeoff</option>
+<option value="145.600">2:25 &nbsp; Comments and assignments</option>
+<option value="158.900">2:38 &nbsp; A hands-free review</option>
+<option value="193.200">3:13 &nbsp; Evidence and approvals</option>
+<option value="214.633">3:34 &nbsp; Connected agents</option>
+<option value="225.833">3:45 &nbsp; Agent inbox</option>
+<option value="234.567">3:54 &nbsp; Compare and assign</option>
+<option value="245.900">4:05 &nbsp; Carry forward and export</option>
+<option value="258.567">4:18 &nbsp; Apply a stamp</option>
+<option value="263.467">4:23 &nbsp; Sign off and deliver</option>
+<option value="275.867">4:35 &nbsp; Android in the field</option>
+<option value="289.900">4:49 &nbsp; Get MarkZeroPDF</option></select></div>
+        <a href="assets/video/markzeropdf-trailer.mp4" download="MarkZeroPDF-Studio.mp4">Download video <span aria-hidden="true">↓</span></a>
+      </div>
+      <p class="caption" id="demo-note">Recorded in Studio on fictional projects. The AI demonstration uses a scripted model and real app actions. Some steps are sped up.</p>
+      <details class="transcript">
+        <summary>Read the video transcript</summary>
+        <div class="transcript-body"><div class="passage"><h3><a href="#trailer" data-time="0.000"><span>0:00</span> MarkZeroPDF Studio</a></h3><p>Every submittal. Every sheet. Every comment.</p><p>Meet the new MarkZeroPDF. Open a single file, or bring an entire project into view. Switch between reading, marking up, and review, without losing your place.</p></div>
+<div class="passage"><h3><a href="#trailer" data-time="6.267"><span>0:06</span> A PDF workspace</a></h3><p>The reviewer opens the drawing and switches between Read, Mark up and Review.</p></div>
+<div class="passage"><h3><a href="#trailer" data-time="16.267"><span>0:16</span> Search and bookmarks</a></h3><p>Search across the whole document. Select a few words to highlight them, then bookmark the sheet so you can jump straight back.</p></div>
+<div class="passage"><h3><a href="#trailer" data-time="26.300"><span>0:26</span> Existing PDF annotations</a></h3><p>This callout came from another PDF editor. Double-click to change the note, then save. It stays an editable PDF annotation. Locked items stay protected, and flattened artwork stays on the page.</p></div>
+<div class="passage"><h3><a href="#trailer" data-time="40.733"><span>0:40</span> Organize and save</a></h3><p>It&#x27;s a complete PDF editor, too. Open any PDF on its own, rearrange the sheets, insert, extract, or delete pages, mark them up, and save it all back into the file.</p></div>
+<div class="passage"><h3><a href="#trailer" data-time="54.467"><span>0:54</span> Forms and redacted copies</a></h3><p>Fill in a form and sign by hand. Before sharing, mark the private details, preview the result, then export a separate, image-only redacted copy.</p></div>
+<div class="passage"><h3><a href="#trailer" data-time="70.933"><span>1:10</span> Local English OCR</a></h3><p>Working from a scan? Turn the page into searchable text with English character recognition, right on your device.</p></div>
+<div class="passage"><h3><a href="#trailer" data-time="80.167"><span>1:20</span> Make it yours</a></h3><p>Working on the same file twice? Resume the review, or start a separate copy. Find a tool by name, switch to dark mode, or bring back the full set of panels.</p></div>
+<div class="passage"><h3><a href="#trailer" data-time="92.600"><span>1:32</span> Project phases</a></h3><p>Organize each project by phase submittal: thirty, sixty, ninety percent, and final. See at a glance what&#x27;s open, what&#x27;s addressed, and what still needs you.</p></div>
+<div class="passage"><h3><a href="#trailer" data-time="104.467"><span>1:44</span> Inside a submittal</a></h3><p>Plans and profiles. Cross sections. Drainage reports. Quantity estimates. Every document in the submittal, reviewed in one place.</p></div>
+<div class="passage"><h3><a href="#trailer" data-time="116.067"><span>1:56</span> Mark up a plan</a></h3><p>Mark up your plan sheets with the tools you already know: clouds, callouts, highlights, and stamps.</p></div>
+<div class="passage"><h3><a href="#trailer" data-time="128.733"><span>2:08</span> Reusable tool sets</a></h3><p>Save a markup you use often. Place it again with the same style, without copying the original review notes.</p></div>
+<div class="passage"><h3><a href="#trailer" data-time="137.700"><span>2:17</span> Sheet scale and takeoff</a></h3><p>Set the scale once, then measure lengths, areas, and counts, right on the drawing.</p></div>
+<div class="passage"><h3><a href="#trailer" data-time="145.600"><span>2:25</span> Comments and assignments</a></h3><p>Pin each comment exactly where it belongs. Assign it, set its disposition, and track it all the way to closure, with every response on record.</p></div>
+<div class="passage"><h3><a href="#trailer" data-time="158.900"><span>2:38</span> A hands-free review</a></h3><p>And when your hands are full? Just ask.</p><p><b>Reviewer:</b> Check the drainage plan for inlet spacing over three hundred feet. Cloud anything you find, and assign the comments to Jordan.</p><p><b>Assistant:</b> Four changes are ready. Would you like me to apply these changes?</p><p><b>Reviewer:</b> Yes, apply all changes.</p><p><b>Assistant:</b> Changes applied.</p><p>The assistant reads the sheets, marks them up, and drafts the comments. And nothing is saved until you approve it.</p></div>
+<div class="passage"><h3><a href="#trailer" data-time="193.200"><span>3:13</span> Evidence and approvals</a></h3><p>Choose what the assistant can see. Ask for a second opinion, follow a finding back to the sheet, and compare the proposed edit with the original.</p><p>Keep just the changes you want. Check usage and undo an edit right from the conversation.</p></div>
+<div class="passage"><h3><a href="#trailer" data-time="214.633"><span>3:34</span> Connected agents</a></h3><p>Connect an agent through the API, the command line, or MCP. Give it a role and a review. Follow along on the page, or pause to work on your own.</p></div>
+<div class="passage"><h3><a href="#trailer" data-time="225.833"><span>3:45</span> Agent inbox</a></h3><p>Suggestions arrive in your inbox. Approve one, and both you and the agent can see exactly what happened.</p></div>
+<div class="passage"><h3><a href="#trailer" data-time="234.567"><span>3:54</span> Compare and assign</a></h3><p>Compare revisions side by side, or slide between them. Assign a group of comments, set a due date, and export the measured quantities to Excel.</p></div>
+<div class="passage"><h3><a href="#trailer" data-time="245.900"><span>4:05</span> Carry forward and export</a></h3><p>When the next submittal comes in, carry the open comments forward, verify what the designer addressed, and export a clean comment response matrix for QA and QC sign-off.</p></div>
+<div class="passage"><h3><a href="#trailer" data-time="258.567"><span>4:18</span> Apply a stamp</a></h3><p>The reviewer places an “Approved as noted” stamp on the cover sheet.</p></div>
+<div class="passage"><h3><a href="#trailer" data-time="263.467"><span>4:23</span> Sign off and deliver</a></h3><p>Sign off on the revision you reviewed. Preview the PDF your client will receive, then package the drawings, register, and quantities together.</p></div>
+<div class="passage"><h3><a href="#trailer" data-time="275.867"><span>4:35</span> Android in the field</a></h3><p>Take the same tools into the field on Android. Pin your favorites, change colors with a tap, and keep reviewing, even when you&#x27;re offline.</p></div>
+<div class="passage"><h3><a href="#trailer" data-time="289.900"><span>4:49</span> Get MarkZeroPDF</a></h3><p>MarkZeroPDF. Free and open source. Get the Windows app, the Android app, or the source code, at markzeropdf.com.</p></div></div>
+      </details>
+    </div>
   </div>
 </section>
 
@@ -50,51 +112,48 @@
 </section>
 
 <section id="features" class="features wrap">
-  <h2 class="section-title">Everything a plan review needs</h2>
-  <p class="section-lede">One place for the sheets, the markups, the measurements and every comment, for the whole submittal.</p>
-
+  <h2 class="section-title">Read, mark up and review</h2>
+  <p class="section-lede">Switch modes without losing your place. Use a clean reading view, bring up the tools for an edit, or open the review list to see what’s left.</p>
   <article class="row">
-    <img src="assets/img/markup.jpg" alt="A revision cloud and a callout on a roadway plan" loading="lazy">
-    <div>
-      <h3>Markup that feels like the tools you know</h3>
-      <p>Clouds, callouts with as many arrows as you need, highlights, text, shapes, stamps and pictures, with undo, copy and paste across sheets, and a stacking order.</p>
-      <ul><li>Saves into the PDF as standard annotations that open in Bluebeam, Acrobat or a browser</li><li>Stamps like <em>Approved as noted</em> or your own wording</li></ul>
+    <img src="assets/img/studio-note.jpg" alt="Editing an imported callout in the Mark up workspace" loading="lazy" decoding="async" width="1580" height="888">
+    <div><h3>Edit the markups already in the file</h3><p>Select a supported annotation from another editor, change its text or style and save it back as a standard PDF annotation.</p>
+      <ul><li>Locked annotations stay protected. Flattened marks are part of the page.</li><li>Find text, select words and bookmark the sheets you revisit.</li></ul>
     </div>
   </article>
-
   <article class="row flip">
-    <img src="assets/img/measure.jpg" alt="Measuring the distance between two curb inlets" loading="lazy">
-    <div>
-      <h3>Measure at the sheet scale</h3>
-      <p>Set the scale once per sheet, as 1″ = 20′, a ratio, or two points a known distance apart. Then measure lengths, paths, areas, angles, radii and counts right on the drawing.</p>
-      <ul><li>A measurement table with totals by label</li><li>Vertical exaggeration for profiles and sections</li></ul>
+    <img src="assets/img/markup.jpg" alt="A revision cloud, callout and street label highlighted on a plan" loading="lazy" decoding="async" width="1580" height="888">
+    <div><h3>Keep your tools close</h3><p>Draw a cloud, add a callout or highlight text. Save a style for the next sheet, or pin your favorite tools on a phone.</p>
+      <ul><li>Undo, redo, copy and paste across sheets.</li><li>Use a built-in stamp or create your own.</li></ul>
     </div>
   </article>
-
   <article class="row">
-    <img src="assets/img/docs.jpg" alt="A comment pinned to the spread table of a drainage report" loading="lazy">
-    <div>
-      <h3>Every document in the submittal</h3>
-      <p>Plans and profiles, cross sections, details, drainage reports and quantity estimates. Pin a comment to the exact spot on any PDF, and keep them all in one review.</p>
-      <ul><li>Import existing PDF markups and Excel comment registers</li><li>Page tools: reorder, insert, extract, print</li></ul>
+    <img src="assets/img/ui-pdf.jpg" alt="Moving a sheet in the Oak Avenue PDF" loading="lazy" decoding="async" width="1580" height="888">
+    <div><h3>One PDF. No project required.</h3><p>Open a document on its own. Reorder pages, insert another PDF, rotate, extract or delete sheets.</p>
+      <ul><li>Resume an earlier review or keep a separate copy.</li><li>Preview the result before saving or delivering a PDF.</li></ul>
     </div>
   </article>
-
   <article class="row flip">
-    <img src="assets/img/ui-pdf.jpg" alt="Rearranging, extracting and deleting pages of a PDF" loading="lazy">
-    <div>
-      <h3>A complete PDF editor, too</h3>
-      <p>Open any PDF on its own, the way a PDF reader does, with no project to set up. Then edit the file itself.</p>
-      <ul><li>Drag sheets into a new order, insert pages from another PDF, extract or delete pages</li><li>Mark up and measure, then save it all back into the PDF, or save a copy</li><li>Print with a preview, page ranges, paper size and scale</li></ul>
+    <img src="assets/img/studio-forms.jpg" alt="A site visit form with completed fields and a handwritten mark" loading="lazy" decoding="async" width="1580" height="888">
+    <div><h3>Work with forms and scans</h3><p>Fill supported form fields and add a handwritten signature. Recognize English text on a scanned page without uploading it.</p>
+      <ul><li>A drawn signature is a visible mark, not a digital certificate.</li><li>Export a separate image-only redacted copy and check every page before sharing.</li></ul>
     </div>
   </article>
-
   <article class="row">
-    <img src="assets/img/ui-register.jpg" alt="The comment register with dispositions and assignees" loading="lazy">
-    <div>
-      <h3>Comments you can actually close</h3>
-      <p>Assign each comment, record the response and set its disposition, from <em>Not addressed</em> to <em>Addressed &amp; closed</em>. Every change is kept with who made it and when.</p>
-      <ul><li>A live register across every document</li><li>Export the comment response matrix to Excel</li></ul>
+    <img src="assets/img/measure.jpg" alt="A scale of one inch to twenty feet and a dimension between inlets" loading="lazy" decoding="async" width="1580" height="888">
+    <div><h3>Measure at the sheet scale</h3><p>Set the scale per sheet, enter a ratio or calibrate two points a known distance apart. Measure lengths, paths, areas, angles, radii and counts.</p>
+      <ul><li>Group quantities by label and export a workbook.</li><li>Account for vertical exaggeration on profiles and sections.</li></ul>
+    </div>
+  </article>
+  <article class="row flip">
+    <img src="assets/img/studio-compare.jpg" alt="Two revisions of a drawing open side by side" loading="lazy" decoding="async" width="1580" height="888">
+    <div><h3>See what changed</h3><p>Check a revised sheet side by side, overlay the two drawings or slide between them. Use the matched pages to follow an issue across revisions.</p>
+      <ul><li>Keep plans, profiles, reports and estimates together.</li><li>Assign groups of comments and add due dates.</li></ul>
+    </div>
+  </article>
+  <article class="row">
+    <img src="assets/img/ui-register.jpg" alt="Comment register showing review codes and responses" loading="lazy" decoding="async" width="1580" height="888">
+    <div><h3>Close the loop on comments</h3><p>Pin comments to a location or add a general note. Record who owns the next step and how each issue was resolved.</p>
+      <ul><li>Import and export the Excel comment register.</li><li>Sign off on a revision and package the review for a client.</li></ul>
     </div>
   </article>
 </section>
@@ -120,59 +179,84 @@
   <img class="linework soft" src="assets/img/linework.svg" alt="" aria-hidden="true">
   <div class="wrap">
     <h2 class="section-title">Talk to your review</h2>
-    <p class="section-lede">Ask out loud or type. The assistant reads the sheets, marks them up, drafts and assigns comments, and asks before it saves anything.</p>
+    <p class="section-lede">Choose what the assistant can see. Ask a question, follow the evidence to the sheet, and preview the changes before deciding which to keep.</p>
     <div class="assist-grid">
-      <img class="wide" src="assets/img/applied.jpg" alt="Two inlet spacing labels clouded by the assistant, with comment pins" loading="lazy">
+      <img class="wide" src="assets/img/ui-assistant.jpg" alt="Four proposed changes await approval on a drainage plan" loading="lazy" width="1580" height="888">
       <div class="cards">
-        <div class="card"><h4>Hands-free voice</h4><p>Live conversation with speech on your own computer, or through OpenAI or ElevenLabs.</p><img src="assets/img/ui-voice.jpg" alt="Live conversation recording from the microphone" loading="lazy"></div>
-        <div class="card"><h4>Your choice of AI</h4><p>ChatGPT, Claude, or any OpenAI-compatible server, including local models in Ollama or LM Studio. AI is optional.</p></div>
-        <div class="card"><h4>You stay in control</h4><p>Batches of changes wait for your approval, by click or by voice. The activity log records every step.</p></div>
+        <div class="card"><h3>Speak or type</h3><p>Ask for a check while you work. Voice options depend on your device and provider.</p></div>
+        <div class="card"><h3>Choose your model</h3><p>Connect ChatGPT, Claude or a compatible service, including local models through Ollama or LM Studio. AI is optional.</p></div>
+        <div class="card"><h3>Approve individual edits</h3><p>By default, even one proposed edit waits for approval. Compare the result, keep selected changes and see the receipt.</p></div>
       </div>
     </div>
   </div>
 </section>
 
-<section class="more wrap">
-  <div class="tile"><h4>Private by design</h4><p>Your documents and comments stay on your computer. MarkZeroPDF only talks to the services you connect.</p></div>
-  <div class="tile"><h4>Built for automation</h4><p>Every operation is available to your own agents and scripts through a REST API, the command line and MCP.</p></div>
-  <div class="tile"><h4>Any PDF, no setup</h4><p>Open a single PDF from File Explorer and mark it up like any PDF app, without creating a project.</p></div>
-  <div class="tile"><h4>Always up to date</h4><p>MarkZeroPDF tells you when a new version is out. Update now downloads it, checks it, installs it and starts it again.</p></div>
+<section class="features wrap" id="agents">
+  <article class="row flip">
+    <img src="assets/img/studio-agents.jpg" alt="Reviewing a connected agent’s two proposed changes" loading="lazy" width="1580" height="888">
+    <div><h2>Connect your own agents</h2><p>Give an agent a review and a role through MCP, the command line or the HTTP API. Follow its work on the page, pause following, or review suggestions in your inbox.</p>
+      <ul><li>Control file downloads and revoke connections.</li><li>Keep credentials and approval decisions with the reviewer.</li></ul>
+      <a class="guide" href="https://github.com/eliautobot/markzeropdf/blob/main/GUIDE.md#agent-quick-start">Read the agent guide →</a>
+    </div>
+  </article>
 </section>
-
 <section id="download" class="download">
   <div class="wrap">
-    <h2 class="section-title">Get MarkZeroPDF</h2>
-    <p class="section-lede">Free and open source. No account and no subscription.</p>
+    <h2 class="section-title">Get MarkZeroPDF Studio</h2>
+    <p class="section-lede">Version 0.1.0 · Free and open source. Optional providers may charge for AI or speech.</p>
     <div class="dl-grid">
-      <a class="dl" href="https://github.com/eliautobot/markzeropdf/releases/latest"><b>Windows installer</b><span>Installs for your user, no admin rights, no Python needed.</span><i>MarkZeroPDF-Setup.exe</i></a>
-      <a class="dl" href="https://github.com/eliautobot/markzeropdf/releases/latest"><b>Portable zip</b><span>Extract anywhere and run. Nothing to install.</span><i>MarkZeroPDF-portable.zip</i></a>
-      <a class="dl" href="https://github.com/eliautobot/markzeropdf"><b>From source</b><span>Python 3.10 or newer, on Windows, macOS or Linux.</span><i>github.com/eliautobot/markzeropdf</i></a>
+    <a class="dl" href="https://github.com/eliautobot/markzeropdf/releases/download/v0.1.0/MarkZeroPDF-Setup-0.1.0.exe"><b>Windows installer</b><span>Install or update for your Windows user. No separate Python needed.</span><i>Setup · EXE · 71.7 MB ↓</i></a>
+    <a class="dl" href="https://github.com/eliautobot/markzeropdf/releases/download/v0.1.0/MarkZeroPDF-0.1.0-android.apk"><b>Android</b><span>For 64-bit ARM phones and tablets running Android 7 or later.</span><i>Signed APK · 63.9 MB ↓</i></a>
+    <a class="dl" href="https://github.com/eliautobot/markzeropdf/releases/download/v0.1.0/MarkZeroPDF-0.1.0-portable.zip"><b>Windows portable</b><span>Extract the folder and run MarkZeroPDF.exe without installing.</span><i>Portable ZIP · 70.5 MB ↓</i></a>
+    <a class="dl" href="https://github.com/eliautobot/markzeropdf/releases/download/v0.1.0/MarkZeroPDF-0.1.0-source.zip"><b>Python app</b><span>Run from source with Python 3.10+ and the required dependencies.</span><i>App source · ZIP · 5.8 MB ↓</i></a>
     </div>
-    <p class="note">The Windows app is not code-signed yet. If Windows shows “Windows protected your PC”, choose <b>More info</b>, then <b>Run anyway</b>.</p>
+    <p class="note"><b>Upgrading?</b> Back up your workspace first. Older builds cannot open migrated data. On Android, choose Update rather than uninstalling. <a href="https://github.com/eliautobot/markzeropdf/blob/main/GUIDE.md#upgrading-to-studio">Upgrade guide</a></p>
+    <p class="note">Windows binaries are not code-signed. Verify your download against the <a href="https://github.com/eliautobot/markzeropdf/releases/download/v0.1.0/SHA256SUMS">published checksums</a>. <a href="https://github.com/eliautobot/markzeropdf/releases/tag/v0.1.0">Release notes</a> · <a href="https://github.com/eliautobot/markzeropdf/tree/v0.1.0">Full source and tests</a></p>
   </div>
 </section>
-
-<section class="soon">
-  <div class="wrap">
-    <p class="kicker">What's next</p>
-    <h2>More features coming soon.</h2>
-    <p>MarkZeroPDF is new and growing quickly. Watch the project on GitHub to follow along, suggest a feature, or report an issue.</p>
-    <a class="btn primary" href="https://github.com/eliautobot/markzeropdf">Follow on GitHub</a>
-  </div>
-</section>
-
+</main>
 <footer class="foot">
   <div class="wrap">
     <a class="brand" href="#top"><img src="assets/img/logo.png" alt="" width="28" height="28"><span>MarkZero<b>PDF</b></span></a>
     <p>Open source under the GNU AGPL-3.0. <a href="https://github.com/eliautobot/markzeropdf">Source code</a> · <a href="https://github.com/eliautobot/markzeropdf/blob/main/GUIDE.md">Guide</a> · <a href="https://github.com/eliautobot/markzeropdf/releases">Releases</a></p>
-    <p class="small">Screens and trailer show a fictional project, Riverside Drive Improvements in Example County. The assistant’s steps in the trailer were scripted to demonstrate the interface.</p>
+    <p class="small">Examples show fictional projects. PDF work runs locally. If you choose an external AI or speech provider, the selected content or audio is sent to that service.</p>
   </div>
 </footer>
 <script>
-  const video = document.getElementById('video'), player = document.querySelector('.player');
-  const start = e => { e.preventDefault(); player.scrollIntoView({behavior: 'smooth', block: 'center'}); player.classList.add('playing'); video.play(); };
-  document.querySelectorAll('[data-play]').forEach(el => el.addEventListener('click', start));
-  video.addEventListener('play', () => player.classList.add('playing'));
+(() => {
+  'use strict';
+  const video=document.getElementById('video'), panel=document.getElementById('trailer');
+  const picker=document.getElementById('chapter'), values=[...picker.options].map(o=>Number(o.value));
+  const reduced=window.matchMedia('(prefers-reduced-motion: reduce)');
+  const show=()=>panel.scrollIntoView({behavior:reduced.matches?'auto':'smooth',block:'center'});
+  async function watch(at,scroll=true){
+    if(scroll)show();
+    try{
+      if(at!=null)video.currentTime=at;
+      else if(video.ended)video.currentTime=0;
+      await video.play();
+    }catch(e){panel.classList.remove('playing');video.focus({preventScroll:true})}
+  }
+  document.querySelectorAll('[data-play],[data-time]').forEach(link=>link.addEventListener('click',e=>{
+    if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey)return;
+    e.preventDefault();
+    if(link.classList.contains('play'))video.focus({preventScroll:true});
+    watch(link.hasAttribute('data-time')?Number(link.dataset.time):null)
+  }));
+  picker.addEventListener('change',()=>watch(Number(picker.value),false));
+  const update=()=>{
+    if(document.activeElement===picker)return;
+    let i=0;
+    while(i+1<values.length&&values[i+1]<=video.currentTime+.03)i++;
+    if(i!==picker.selectedIndex)picker.selectedIndex=i
+  };
+  video.addEventListener('timeupdate',update);
+  video.addEventListener('play',()=>panel.classList.add('playing'));
+  video.addEventListener('ended',()=>panel.classList.remove('playing'));
+  video.addEventListener('error',()=>panel.classList.remove('playing'));
+  document.querySelector('.seek-row').hidden=false;
+  if(location.hash==='#trailer')panel.scrollIntoView({block:'center'});
+})();
 </script>
 </body>
 </html>

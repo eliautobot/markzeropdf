@@ -46,7 +46,7 @@ if (bridge) {
   }
 
   // Downloads: a link with a download name, a Blob, or a file of the service.
-  const DOWNLOADS = /^\/(export|markup-pdf|pages-pdf|program-copy)(\/|$)/;
+  const DOWNLOADS = /^\/(export|markup-pdf|pages-pdf|program-copy|delivery|takeoff)(\/|$)/;
   function taken(a) {
     if (!(a instanceof HTMLAnchorElement) || !a.href) return false;
     const url = new URL(a.href, location.href);
@@ -82,7 +82,7 @@ if (bridge) {
       document.dispatchEvent(new CustomEvent('markzero-drawer-closed')); return true;
     }
     const panel = document.getElementById('assistant-panel');
-    if (panel && !panel.hidden) { document.getElementById('assistant-toggle')?.click(); return true; }
-    return false;
+    if (panel && !panel.hidden) { document.getElementById('assistant-close')?.click(); return true; }
+    return !document.dispatchEvent(new Event('markzero-back', {cancelable: true}));
   };
 }

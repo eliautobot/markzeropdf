@@ -552,6 +552,15 @@ by hand. `android/` is the Gradle project, `packaging/android/` holds what the b
 The APK is about 60 MB: Python with its standard library, PyMuPDF and MuPDF (the largest part), the packages of
 `requirements.txt`, and the program with PDF.js.
 
+### Studio candidate checks
+
+The English OCR data and its notices are in `web/vendor/tessdata`. Android builds must include OCR in
+the native PDF engine for each ABI; a language file alone is insufficient. Use the pinned source build and a
+separate build cache from pre-OCR wheels. Verify 16 KB native-library and ZIP alignment. Exercise OCR and
+Undo on an actual image-only page, and verify page text after reopening. Also check existing annotations,
+the file chooser and exports, touch selection, large type, the soft keyboard, connected suggestions and revocation.
+Review builds and their keys are not a replacement for release signing or on-device checks.
+
 ### How to build
 
 On Linux (or macOS), with:
@@ -618,9 +627,10 @@ updated any more and people have to uninstall and reinstall.**
 ### How the app works
 
 - **The service** runs in the app's process on `127.0.0.1`, on a port chosen at random the first time and kept (the
-  page's own storage belongs to the address). Every request must carry an **access token** that is new each time the
-  app starts (`MARKZERO_ACCESS_TOKEN`, see `qc.py`); only the app's WebView has it, as an HttpOnly cookie, so other apps
-  on the phone get `401`. The Host and Origin checks of the service apply as everywhere.
+  page's own storage belongs to the address). A fresh owner token is supplied to the WebView as an HttpOnly cookie.
+  Other local apps are denied by default. Explicit named, expiring keys can grant a client on this device
+  a limited set of operations. Never expose the owner token to a connector. Keep Android debug builds and
+  test workspaces separate from published builds. The usual Host and Origin checks still apply.
 - **The records** are in the app's private storage (`files/workspace`), excluded from cloud backup and device transfer.
 - **Android ends the app** in the background when it needs memory; the next start starts the service again and loads
   the page. When the WebView's renderer is ended, the app makes a new one.

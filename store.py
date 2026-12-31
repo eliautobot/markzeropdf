@@ -83,10 +83,38 @@ def key(value):
         raise Problem("IDs require 1–100 letters, numbers, dots, dashes or underscores")
     return value
 
+def pin_references(ids):
+    """Short, unambiguous reference codes for a single review snapshot.
+
+    Never use a display code to address data. Preserve familiar suffixes
+    when unique and keep full, permanent IDs in the register and metadata.
+    """
+    from collections import Counter
+    suffix = {k:k.rsplit("-",1)[-1] or k for k in ids}
+    counts = Counter(s.casefold() for s in suffix.values())
+    out = {}
+    taken = set()
+    for ident in sorted(suffix):
+        code = suffix[ident]
+        if counts[code.casefold()] > 1:
+            code = ident
+        if len(code) > 8:
+            code = code[:3]+"."+code[-3:]
+        if code.casefold() in taken:
+            # A reserved character outside the ID alphabet avoids collisions
+            # with user-entered references, even if two suffixes are alike.
+            code = "#"+str(len(out)+1)
+        out[ident] = code
+        taken.add(code.casefold())
+    return out
+
+def review_pin_references(db,review):
+    return pin_references(r[0] for r in db.execute("SELECT id FROM comments WHERE review=?",(review,)))
+
 def newkey():
     return uuid.uuid4().hex[:16]
 
-DATA_VERSION=4      # raised whenever stored records change shape. An older workspace is brought forward when it is opened.
+DATA_VERSION=6      # raised whenever stored records change shape. An older workspace is brought forward when it is opened.
 
 def initialize():
     import markups,layout,pages
@@ -94,6 +122,10 @@ def initialize():
     with contextlib.closing(sqlite3.connect(DATA/"reviews.sqlite3")) as db:
         if db.execute("PRAGMA user_version").fetchone()[0]>DATA_VERSION:
             raise Problem("This workspace was last opened by a newer version of MarkZeroPDF. Start that version, so nothing it saved is lost.")
+        version=db.execute("PRAGMA user_version").fetchone()[0]
+        if version < DATA_VERSION and db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='reviews'").fetchone():
+            import recovery
+            recovery.before_upgrade(version)
         db.executescript("""
         PRAGMA journal_mode=WAL;
         CREATE TABLE IF NOT EXISTS projects(id TEXT PRIMARY KEY,name TEXT NOT NULL);
@@ -120,7 +152,7 @@ def initialize():
             seq INTEGER PRIMARY KEY REFERENCES events(seq),
             state TEXT NOT NULL CHECK (state IN ('received','deleted','prior_work')));
         CREATE TABLE IF NOT EXISTS removed_files(digest TEXT PRIMARY KEY);
-        """ + portfolio.SCHEMA + markups.SCHEMA + layout.SCHEMA + pages.SCHEMA)
+        """ + portfolio.SCHEMA + markups.SCHEMA + layout.SCHEMA + pages.SCHEMA + document_ops.SCHEMA)
         if db.execute("PRAGMA user_version").fetchone()[0]<1:
             # Before explicit receipts, a subsequent worker answer is evidence of delivery.
             # A dashboard view or a claim alone does not establish that the agent read a message.
@@ -167,6 +199,13 @@ def initialize():
                 db.execute("ALTER TABLE reviews_without_rule RENAME TO reviews")
                 if db.execute("PRAGMA foreign_key_check").fetchone():
                     raise Problem("This workspace could not be brought up to date, because some of its records do not fit together. Nothing was changed.")
+        with db:
+            if "readonly" not in db.execute("SELECT sql FROM sqlite_master WHERE name='assistant_approval'").fetchone()[0]:
+                db.execute("BEGIN IMMEDIATE")
+                db.execute("ALTER TABLE assistant_approval RENAME TO previous_approval")
+                db.execute("CREATE TABLE assistant_approval(session TEXT PRIMARY KEY REFERENCES assistant_sessions(id),mode TEXT NOT NULL CHECK(mode IN ('manual','auto','readonly')),revision INTEGER NOT NULL)")
+                db.execute("INSERT INTO assistant_approval SELECT * FROM previous_approval")
+                db.execute("DROP TABLE previous_approval")
         markups.upgrade(db)
     forget_unused_files()
 _transaction=ContextVar("review_transaction",default=None)
@@ -231,6 +270,18 @@ def busy():
     # The change was not saved and is safe to send again.
     return Problem("The workspace is busy saving another change. Try again in a moment.",503)
 
+_review_guard=ContextVar("review_guard",default=None)
+
+def connection_grant():
+    """Grant in effect for this request, also inside shared transactions."""
+    return _review_guard.get()
+
+@contextlib.contextmanager
+def guard_review(grant):
+    marker=_review_guard.set(grant)
+    try:yield
+    finally:_review_guard.reset(marker)
+
 @contextlib.contextmanager
 def connection(write=False):
     shared=_transaction.get()
@@ -244,6 +295,11 @@ def connection(write=False):
         try:
             db.execute("PRAGMA foreign_keys=ON")
             db.execute("BEGIN IMMEDIATE" if write else "BEGIN")
+            grant=_review_guard.get()
+            if grant and grant["review"]:
+                import agent_access
+                if not agent_access.matches_review(db,grant["review"],grant["generation"]):
+                    raise Problem("This review is no longer shared.",403)
             yield db
             db.commit()
         except BaseException:
@@ -304,7 +360,30 @@ def set_source(db,review,sid,name,label,raw,pages,actor,client):
         os.replace(tmp,dest)
     db.execute("INSERT INTO sources VALUES(?,?,?)",(review,sid,pack(body)))
     event(db,actor,client,review,sid,"source.add",body)
+    if pages:
+        import native_pdf
+        native_pdf.intake(db,review,body,actor,client)
     return body
+
+def document_revision(db,review,doc):
+    """Fingerprint the exact drawing used for evidence, including linked text.
+    No timestamps or generated PDF IDs: replaying an unchanged plan must match."""
+    src=source(db,review,doc)
+    h=hashlib.sha256(src["sha256"].encode())
+    for table,sql in [
+        ("markups","SELECT id,version,body FROM markups WHERE review=? AND doc=? ORDER BY id"),
+        ("scales","SELECT page,body FROM scales WHERE review=? AND doc=? ORDER BY page"),
+        ("links","SELECT id,version,body FROM comments WHERE review=?1 AND id IN (SELECT json_extract(body,'$.comment') FROM markups WHERE doc=?2 AND review=?1) ORDER BY id")
+    ]:
+        h.update(table.encode())
+        for row in db.execute(sql,(review,doc)):h.update(pack(tuple(row)).encode())
+    return h.hexdigest()
+
+
+def check_revision(db,review,doc,expected):
+    if not expected or expected!=document_revision(db,review,doc):
+        raise Problem("This drawing changed since the preview. Review the latest page and prepare a new proposal.",409)
+
 
 def pdf_info(raw,with_comments=False):
     try: import pymupdf as fitz
@@ -317,7 +396,11 @@ def pdf_info(raw,with_comments=False):
                 w,h=p.rect.width,p.rect.height
                 pages.append({"w":w,"h":h,"rotation":p.rotation})
                 if not with_comments: continue
+                if num == 1:
+                    from native_reader import AnnotationPolicy
+                    policy=AnnotationPolicy(p.parent)
                 for a in p.annots() or []:
+                    if not policy.state(a.xref)[2]:continue
                     info=a.info; text=(info.get("content") or "").strip()
                     point=a.rect.tl+(a.rect.br-a.rect.tl)*0.5
                     try:
@@ -332,14 +415,21 @@ def pdf_info(raw,with_comments=False):
     except Problem: raise
     except Exception as exc: raise Problem("PDF could not be read: "+str(exc))
 
-DEFAULT=dict(title="",text="",owner="",ai=False,status="unaddressed",notes="",response="",scope="Project review",
+DEFAULT=dict(title="",text="",due="",owner="",ai=False,status="unaddressed",notes="",response="",scope="Project review",
              doc="",page=None,x=None,y=None,reviewer="",location="",linked=[],meta={})
-EDITABLE={"title","text","owner","ai","status","notes","response","doc","page","x","y","linked","location","reviewer","scope"}
+EDITABLE={"title","text","due","owner","ai","status","notes","response","doc","page","x","y","linked","location","reviewer","scope"}
 def validate(db,review,changes,initial=False,*,previous=None):
-    prior=DEFAULT if previous is None else previous
+    prior=DEFAULT if previous is None else {**DEFAULT,**previous}
     v={**prior,**changes}
     for k in ("text","title","owner","status","notes","response","scope","doc","reviewer","location"):
         v[k]=string(v[k],k,k in ("text","status","scope"),250 if k in ("owner","title","scope","reviewer") else 100000)
+    due=string(v.get("due",""),"due",False,10)
+    if due:
+        import datetime
+        try:
+            if datetime.date.fromisoformat(due).isoformat()!=due:raise ValueError()
+        except ValueError:raise Problem("Use a calendar date in YYYY-MM-DD format for the due date.") from None
+    v["due"]=due
     if v["status"] not in STATES: raise Problem("Unknown review status")
     if type(v["ai"]) is not bool: raise Problem("ai must be true or false")
     if not isinstance(v["linked"],list) or any(not isinstance(n,str) for n in v["linked"]): raise Problem("linked must be an array of comment IDs")
@@ -384,6 +474,7 @@ def insert(db,review,raw,actor,client,action="comment.create"):
     return dict(v,id=id,version=1)
 
 def update_record(db,review,id,old,version,changes,actor,client):
+    old={**DEFAULT,**old}
     if set(changes)-EDITABLE: raise Problem("Unknown or read-only changes")
     v=validate(db,review,changes,previous=old,initial=old["status"]=="closed" and not old["response"] and old["status"]==changes.get("status",old["status"]))
     diff={k:{"before":old[k],"after":v[k]} for k in changes if old[k]!=v[k]}
@@ -666,7 +757,8 @@ PAGE_WRITES=PAGE_EDITS|{"pdf_save","pdf_saved"}
 PRINT_READS={"printers_list","print_preview","print_status"}       # see printing.py
 PRINT_WRITES={"print_start","print_cancel"}
 FILE_REMOVALS={"source_remove","project_delete","review_delete"}|PAGE_EDITS
-WRITES={"project_create","review_create","pdf_open","project_update","review_update","project_delete","review_delete","carry_forward","comment_create","comment_update","comment_renumber","comment_delete","comments_import","source_add","source_remove","pdf_import","layout_set","layout_reset"}|WORK_WRITES|MARKUP_WRITES|PAGE_WRITES|PRINT_WRITES
+import document_ops
+WRITES=document_ops.WRITES|{"project_create","review_create","pdf_open","project_update","review_update","project_delete","review_delete","carry_forward","comment_create","comment_update","comment_renumber","comment_delete","comments_import","source_add","source_remove","pdf_import","layout_set","layout_reset"}|WORK_WRITES|MARKUP_WRITES|PAGE_WRITES|PRINT_WRITES
 def numbers_fit(run):
     """The database holds whole numbers up to 64 bits. A larger one in a request is a mistake to report, not a fault here."""
     @functools.wraps(run)
@@ -691,6 +783,7 @@ def remove_source(db,review,p,actor,client):
     pages.forget(db,review,sid)
     db.execute("DELETE FROM sources WHERE review=? AND id=?",(review,sid))
     db.execute("INSERT OR IGNORE INTO removed_files VALUES(?)",(s["sha256"],))
+    if s.get("original"):db.execute("INSERT OR IGNORE INTO removed_files VALUES(?)",(s["original"]["sha256"],))
     event(db,actor,client,review,sid,"source.remove",dict(name=s["name"],label=s["label"],sha256=s["sha256"],pages=len(s["pages"]),markups=drawn))
     return dict(id=sid,name=s["name"],label=s["label"],removed=True,markups=drawn)
 
@@ -723,6 +816,9 @@ def keep_unless_said(db,p,what,held,claims,value):
 
 def erase_review(db,review):
     """Delete a review with everything recorded under it. Its files are named for deletion; their bytes go once nothing uses them."""
+    # Explicitly erase pending agent work too; the foreign key also
+    # covers a deletion by an independent maintenance or restore client.
+    db.execute("DELETE FROM operation_receipts WHERE review=?",(review,))
     db.execute("DELETE FROM work_claims WHERE review=?",(review,))
     db.execute("DELETE FROM comment_aliases WHERE review=?",(review,))
     # The history goes too. Left behind, it would be read as the history of a later review that was given the same ID.
@@ -732,6 +828,7 @@ def erase_review(db,review):
     import pages
     pages.forget(db,review)
     db.execute("INSERT OR IGNORE INTO removed_files SELECT DISTINCT json_extract(body,'$.sha256') FROM sources WHERE review=?",(review,))
+    db.execute("INSERT OR IGNORE INTO removed_files SELECT json_extract(body,'$.original.sha256') FROM sources WHERE review=? AND json_type(body,'$.original.sha256')='text'",(review,))
     db.execute("DELETE FROM sources WHERE review=?",(review,))
     db.execute("DELETE FROM project_details WHERE kind='review' AND id=?",(review,))
     db.execute("DELETE FROM reviews WHERE id=?",(review,))
@@ -741,8 +838,24 @@ def standalone(db,review):
     row=db.execute("SELECT project FROM reviews WHERE id=?",(review,)).fetchone()
     return row is not None and row["project"] is None
 
+def pdf_candidates(db,digest):
+    """A matching digest is only a hint, never a file identity."""
+    return db.execute("""SELECT r.id,r.name,s.id source,s.body FROM reviews r JOIN sources s ON s.review=r.id
+                        WHERE r.project IS NULL AND (json_extract(s.body,'$.sha256')=?
+                              OR EXISTS(SELECT 1 FROM json_each(s.body,'$.known') k WHERE k.value=?))
+                        ORDER BY r.rowid DESC""",(digest,digest)).fetchall()
+
+
+def pdf_matches(db,p):
+    digest=string(p["sha256"],"sha256",True,64)
+    if not re.fullmatch("[0-9a-f]{64}",digest):raise Problem("Use the SHA-256 of the file.")
+    return [dict(review=r["id"],source=r["source"],name=r["name"],pages=len(json.loads(r["body"])["pages"]),
+                 **holdings(db,r["id"]),updated=db.execute("SELECT MAX(at) FROM events WHERE review=?",(r["id"],)).fetchone()[0])
+            for r in pdf_candidates(db,digest)]
+
+
 def open_pdf(db,p,actor,client):
-    """Open a PDF on its own, outside any project. The same PDF opened again is the record it already has, with what was drawn on it."""
+    """Resume only a recognized path or a review the caller explicitly selects."""
     try: raw=base64.b64decode(p["content"],validate=True)
     except (ValueError,TypeError): raise Problem("Invalid base64 file content")
     name=Path(string(p["name"],"name",True,250)).name
@@ -757,24 +870,25 @@ def open_pdf(db,p,actor,client):
     pages=pdf_info(raw)[0]
     if not pages:raise Problem(name+" has no pages.")
     digest=hashlib.sha256(raw).hexdigest()
-    # The same PDF is the file as it was first opened, as its pages were changed here, or as it was saved from here.
-    found=db.execute("""SELECT r.id,r.name,s.id source,s.body FROM reviews r JOIN sources s ON s.review=r.id
-                        WHERE r.project IS NULL AND (json_extract(s.body,'$.sha256')=?
-                              OR EXISTS(SELECT 1 FROM json_each(s.body,'$.known') k WHERE k.value=?))
-                        ORDER BY r.rowid LIMIT 1""",(digest,digest)).fetchone()
+    resume=key(p["resume"]) if p.get("resume") is not None else None
+    if resume and wanted:raise Problem("Choose a new id or resume an existing review, not both.")
+    found=None
+    if resume or (place and not wanted):
+        for candidate in pdf_candidates(db,digest):
+            old=json.loads(candidate["body"]).get("path")
+            same=place and old and place.resolve()==Path(old).resolve()
+            if resume:
+                if candidate["id"]!=resume:continue
+                if place and not same:raise Problem("Resuming a review cannot change its save destination. Use Save as instead.",409)
+            elif not same:continue
+            found=candidate
+            break
+        if resume and not found:raise Problem("This file no longer matches the selected review. Open it as a separate copy.",409)
     change=dict(name=name,pages=len(pages),new=not found)
     shown=name
     if found:
-        review,sid,source=found["id"],found["source"],json.loads(found["body"])
-        shown=found["name"]
-        if source["name"]!=name:
-            # The file was renamed since it was last opened. It is the same PDF, so it keeps its record, and the record
-            # shows the new file name unless it was given a name of its own here in the meantime.
-            label=name if source.get("label") in (None,source["name"]) else source["label"]
-            db.execute("UPDATE sources SET body=? WHERE review=? AND id=?",(pack(dict(source,name=name,label=label)),review,sid))
-            if shown==source["name"]:
-                db.execute("UPDATE reviews SET name=? WHERE id=?",(name,review));shown=name
-            change["renamed_from"]=source["name"]
+        review,sid,shown=found["id"],found["source"],found["name"]
+        pages=json.loads(found["body"])["pages"]
     else:
         review=wanted or newkey()
         if db.execute("SELECT 1 FROM reviews WHERE id=?",(review,)).fetchone():raise Problem("The ID "+review+" already belongs to another review. Leave id out to have one made.",409)
@@ -824,10 +938,10 @@ def forget_unused_files():
     with connection(True) as db:
         for (digest,) in db.execute("SELECT digest FROM removed_files").fetchall():
             # An earlier version of a PDF stays while a page change can still be undone or made again with it.
-            used=db.execute("""SELECT EXISTS(SELECT 1 FROM sources WHERE json_extract(body,'$.sha256')=?)
+            used=db.execute("""SELECT EXISTS(SELECT 1 FROM sources WHERE json_extract(body,'$.sha256')=? OR json_extract(body,'$.original.sha256')=?)
                               OR EXISTS(SELECT 1 FROM stamps WHERE json_extract(body,'$.sha256')=?)
                               OR EXISTS(SELECT 1 FROM page_edits WHERE json_extract(body,'$.before.sha256')=? OR json_extract(body,'$.after.sha256')=?)""",
-                            (digest,digest,digest,digest)).fetchone()[0]
+                            (digest,digest,digest,digest,digest)).fetchone()[0]
             if not used:
                 try:(DATA/"files"/digest).unlink(missing_ok=True)
                 except OSError:continue          # still open in a viewer. It is tried again the next time.
@@ -856,7 +970,9 @@ def _execute(op,p,client="api",actor=""):
     if write: actor=string(actor,"actor",True,200)
     with connection(write or op=="chat_list" and receipt_possible(actor,client,p.get("token",""))) as db:
         review=p.get("review","")
+        if op=="pdf_matches":return pdf_matches(db,p)
         if op not in {"catalog","workspace_overview","project_create","review_create","pdf_open","project_update","project_delete"}|PICTURE_OPS|LAYOUT_OPS: require_review(db,review)
+        if op in document_ops.OPS:return document_ops.operation(db,op,p,actor,client)
         if op in LAYOUT_OPS:
             import layout
             return layout.operation(db,op,p)
@@ -878,18 +994,25 @@ def _execute(op,p,client="api",actor=""):
         if op in {"project_update","review_update"}:return portfolio.update(db,op.split("_")[0],p,actor,client)
         if op in WORK_WRITES|{"work_list","chat_list"}:return work_operation(db,op,p,actor,client)
         if op=="review_sync":
+            inbox={}
+            if client=="dashboard" and not connection_grant():
+                pending=db.execute("""SELECT count(*) FROM operation_receipts WHERE review=?
+                        AND json_extract(receipt,'$.state')='pending'
+                        AND json_extract(receipt,'$.expires')>?""",(review,int(time.time()))).fetchone()[0]
+                if pending:inbox["requests"]=pending
             seq=db.execute("SELECT COALESCE(MAX(seq),0) FROM events WHERE review=?",(review,)).fetchone()[0]
             if p.get("after")==seq:
                 active=db.execute("SELECT id,expires FROM work_claims WHERE review=? AND expires>?",(review,time.time()))
                 import layout
-                return dict(seq=seq,leases={r["id"]:r["expires"] for r in active},layout=layout.revision(db))
+                return dict(seq=seq,leases={r["id"]:r["expires"] for r in active},layout=layout.revision(db),**inbox)
             docs=[listed(r[0]) for r in db.execute("SELECT body FROM sources WHERE review=? ORDER BY rowid",(review,))]
             rows=[dict(json.loads(r["body"]),id=r["id"],version=r["version"]) for r in db.execute(
                 "SELECT body,id,version FROM comments WHERE review=? ORDER BY rowid",(review,))]
             aliases=dict(db.execute("SELECT alias,current_id FROM comment_aliases WHERE review=?",(review,)))
             import markups,layout
             # The sheet view reloads its page of markups when this number moves, instead of receiving every drawing here.
-            return dict(seq=seq,docs=docs,rows=rows,work=work_snapshot(db,review),aliases=aliases,markups=markups.revision(db,review),layout=layout.revision(db))
+            if client=="dashboard":inbox["pin_refs"]=pin_references(r["id"] for r in rows)
+            return dict(seq=seq,docs=docs,rows=rows,work=work_snapshot(db,review),aliases=aliases,markups=markups.revision(db,review),layout=layout.revision(db),**inbox)
         if op=="catalog":
             return {t:[dict(r) for r in db.execute("SELECT * FROM "+t+" ORDER BY rowid")] for t in ("projects","reviews")}
         if op in {"project_create","review_create"}:
@@ -913,7 +1036,7 @@ def _execute(op,p,client="api",actor=""):
             if query:
                 query=query.lower()
                 former={current for alias,current in db.execute("SELECT alias,current_id FROM comment_aliases WHERE review=?",(review,)) if query in alias.lower()}
-                fields=("id","text","title","owner","notes","response","location","reviewer")
+                fields=("id","text","title","owner","notes","response","location","reviewer","due")
                 rows=[r for r in rows if r["id"] in former or query in " ".join([r.get(k,"") for k in fields]+[str(r.get("meta",{}).get("category") or "")]).lower()]
             offset=p.get("offset",0);limit=p.get("limit",len(rows))
             if type(offset)!=int or type(limit)!=int or min(offset,limit)<0:raise Problem("Use a nonnegative offset and limit")
@@ -942,6 +1065,23 @@ def _execute(op,p,client="api",actor=""):
                 sql+=f" AND entity IN {EVENT_IDS}";params.extend((id,review,id))
             sql+=" ORDER BY seq "+("DESC" if p.get("latest") else "ASC")+" LIMIT ?";params.append(limit)
             return [dict(dict(r),changes=json.loads(r["changes"])) for r in db.execute(sql,params)]
+        if op=="pdf_annotations":
+            import review_evidence
+            return review_evidence.annotations(db,review,p["id"],p.get("mode","current"))
+        if op=="pdf_thumbnail":
+            import review_evidence
+            s=source(db,review,p["id"])
+            if not s["pages"]:raise Problem("Choose a PDF.")
+            with share_transaction(db):
+                image=review_evidence._read(review,p["id"],p["page"],0,"",None,True,384)["image"]
+            return dict(image=image,page=p["page"],name=s["name"],source=p["id"],revision=document_revision(db,review,p["id"]))
+        if op=="document_state":
+            revision=document_revision(db,review,p["id"])
+            pdf=source(db,review,p["id"])
+            info=dict(revision=revision,saved=pdf.get("saved_revision")==revision)
+            if client=="dashboard" and not connection_grant():
+                info["last_save"]=pdf.get("save_receipt")
+            return info
         if op in {"source_add","pdf_import"}:
             if op=="source_add":
                 if standalone(db,review):raise Problem("This PDF was opened on its own, so nothing else can be added beside it. Open the other file on its own with pdf_open, or add it to a review in a project.",409)
@@ -952,7 +1092,10 @@ def _execute(op,p,client="api",actor=""):
                 return set_source(db,review,sid,name,string(p.get("label",name),"label",True,250),raw,pages,actor,client)
             s=source(db,review,p["id"])
             if not s["pages"]: raise Problem("Select a PDF source")
-            _,marks=pdf_info(blob_path(s["sha256"]).read_bytes(),True)
+            import review_evidence
+            snapshot=review_evidence.annotations(db,review,s["id"],p.get("mode","current"))
+            marks=snapshot["annotations"]
+            if "expected" in p:check_revision(db,review,s["id"],p["expected"])
             existing={row[0] for row in db.execute("""SELECT x.value FROM comments c,json_each(c.body,'$.meta.xrefs') x
                           WHERE c.review=? AND json_extract(c.body,'$.doc')=?""",(review,s["id"]))}
             for old in retired_source_comments(db,review,s["id"]):existing.update(old["meta"].get("xrefs",[]))
@@ -962,7 +1105,9 @@ def _execute(op,p,client="api",actor=""):
                 if ref in existing: continue
                 m["meta"]["xrefs"]=[ref]
                 items.append(dict(m,id="A-"+hashlib.sha256((s["id"]+":"+str(ref)).encode()).hexdigest()[:13],doc=s["id"]))
-        elif op=="comments_import": items=p["comments"]
+        elif op=="comments_import":
+            items=p["comments"]
+            if "expected" in p:check_revision(db,review,p.get("id"),p["expected"])
         else: raise Problem("Unknown operation",404)
         if not isinstance(items,list): raise Problem("Expected comments array")
         dry=p.get("dry_run",True)

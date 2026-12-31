@@ -65,7 +65,7 @@ MAX_BATCH = 500
 MAX_WIDTH = 60
 EVENTS = ("markup.create", "markup.update", "markup.delete")
 EDITABLE = {"rect", "points", "tip", "tips", "quads", "paths", "text", "subtext", "stamp", "image", "color", "fill", "width",
-            "opacity", "size", "dashed", "comment", "fit", "unit", "precision", "z"}
+            "opacity", "size", "dashed", "comment", "pdf_note", "fit", "unit", "calibration", "precision", "z"}
 MAX_Z, Z_PLACES = 1e9, 6                        # stacking positions stay well inside what a JSON number holds exactly
 ORDERS = ("front", "forward", "backward", "back")
 # Markups are listed and drawn from the bottom of each sheet's stack to the top. Ties keep the order they were made in.
@@ -78,7 +78,7 @@ OPS = {
  "markup_update": ("Move, resize, restyle or reword a markup using its current version. Send only the fields to change, for example rect, points, tips, text, color, fill, width, opacity, size, dashed, unit, precision or comment. Setting tips adds or removes a text box's arrows. Changing only the rect of a callout moves its text box: the arrows keep pointing where they did and leave the box from whichever side now faces them. Send tips as well to move where they point.", ["review", "id", "version", "changes"], ["render"]),
  "markup_order": ("Change which markups lie on top of others on their sheet, as Bring to front and Send to back do in the reviewer's right-click menu. ids names the markups to move and to is front (above everything on the sheet), back (below everything), forward (above the next markup that overlaps it) or backward (below the next markup that overlaps it). Markups are listed from the bottom of each sheet's stack to the top, and each row's z is its place in it. Returns the markups whose place changed.", ["review", "ids", "to"], ["render"]),
  "markup_delete": ("Erase one markup from its sheet using its current version. The source PDF and the activity history are kept.", ["review", "id", "version"], []),
- "markup_batch": ("Apply several markup changes together, for example to paste, move, restyle or erase a group. Each item of actions is {\"create\": markup}, {\"update\": {id, version, changes}} or {\"delete\": {id, version}}, with the same fields as markup_create, markup_update and markup_delete. Either every change is saved or none is. Returns one result for each action, in order.", ["review", "actions"], ["render"]),
+ "markup_batch": ("Apply several markup changes together, for example to paste, move, restyle or erase a group. Use action=create with markup, action=update with id, version and changes, or action=delete with id and version. The single-key create/update/delete objects are also accepted. Either every change is saved or none is. Returns one result for each action, in order.", ["review", "actions"], ["render"]),
  "stamps_list": ("List the stamp library: built-in text stamps such as APPROVED or REVISE AND RESUBMIT, and image stamps the team uploaded. Use an id as markup.stamp in markup_create.", [], []),
  "stamp_add": ("Add a PNG or JPEG image to the workspace stamp library, for example a seal, signature or company stamp. Supply the file as base64 content. Returns the stamp id to use in markup_create.", ["name", "content"], []),
  "stamp_delete": ("Remove an image stamp from the library. Stamps already placed on sheets stay as they are.", ["id"], []),
@@ -114,13 +114,19 @@ def _fields_schema(edit):
         "dashed": {"type": "boolean"},
         "fit": {"type": "boolean", "description": "Text box or callout: true keeps the box exactly as tall as its words (the default). false keeps the height of rect, growing only when the words need more room."},
         "unit": {"type": "string", "description": "Measurement only: the unit to report in. Lengths: " + ", ".join(measure.UNITS["dimension"]) + ". Areas: " + ", ".join(measure.UNITS["area"]) + ". An empty string follows the sheet's scale."},
+        "calibration": {"type": ["object","null"], "description": "Override the sheet for this one measurement. x and y are real units per inch of displayed paper. Set null to follow the sheet scale.",
+                        "required":["unit","x","y"], "additionalProperties":False,
+                        "properties":{"unit":{"type":"string","enum":list(measure.LENGTH)}, "x":number(1e-9,1e12), "y":number(1e-9,1e12)}},
         "precision": {"type": "integer", "minimum": 0, "maximum": 4, "description": "Measurement only: decimal places in the caption."},
         "comment": {"type": "string", "description": "ID of a review comment this markup illustrates, or an empty string."},
+        "pdf_note": {"type": "string", "maxLength": 8000, "description": "Public note stored in this drawing’s PDF Contents. Use text for a text box, sticky note, callout or measurement. Empty string clears a drawing note."},
         "z": {"type": "number", "minimum": -MAX_Z, "maximum": MAX_Z, "description": "Place in the sheet's stack: a markup with a higher z is drawn on top of one with a lower z. A new markup goes on top unless z is given. markup_order moves a markup forward or back without working out numbers."},
     }
     if not edit:
+        fields["variant"] = {"type": "string", "enum": ["Text", "Underline", "StrikeOut", "Squiggly", "PolygonCloud"],
+                             "description": "PDF sticky note (text), revision cloud (polygon) or decoration (area highlight)."}
         fields = {"id": {"type": "string"}, "doc": {"type": "string", "description": "PDF source ID."},
-                  "page": {"type": "integer", "minimum": 1}, "type": {"type": "string", "enum": list(TYPES)},
+                  "page": {"type": "integer", "minimum": 1}, "type": {"type": "string", "enum": list(TYPES), "description": "Use dimension for a two-point distance. The service normalizes an incoming distance alias to dimension."},
                   "at": {**point, "description": "Instead of rect: top-left of a text box or callout, or the centre of a stamp or image."},
                   "find": {"type": "string", "description": "Exact words printed on the sheet to mark."},
                   "occurrence": {"type": "integer", "minimum": 1, "description": "Which match of find to surround. Defaults to the first."}} | fields
@@ -143,6 +149,18 @@ def adjust_schema(name, props):
             "create": _fields_schema(False),
             "update": {"type": "object", "properties": key | {"changes": _fields_schema(True)}, "required": ["id", "version", "changes"], "additionalProperties": False},
             "delete": {"type": "object", "properties": key, "required": ["id", "version"], "additionalProperties": False}}})
+        # Discriminated actions work with agents whose tool schema requires
+        # named fields. The compact single-key form remains valid for clients.
+        legacy = props["actions"]["items"]
+        # Declare the compact named properties on the item itself for
+        # schema readers that enumerate object fields before resolving oneOf.
+        variants = [{"maxProperties": 1, "anyOf": [{"required": [k]} for k in legacy["properties"]]}]
+        for verb, schema in legacy["properties"].items():
+            fields = {"markup": schema} if verb == "create" else schema["properties"]
+            variants.append({"type": "object", "additionalProperties": False,
+                             "properties": {"action": {"type": "string", "enum": [verb]}, **fields},
+                             "required": ["action", *fields]})
+        props["actions"]["items"] = {"type": "object", "properties": legacy["properties"], "oneOf": variants}
     if "scale" in props:
         point = {"type": "array", "items": {"type": "number", "minimum": 0, "maximum": 1}, "minItems": 2, "maxItems": 2}
         props["scale"] = {"type": ["object", "null"], "additionalProperties": False, "required": ["unit"], "properties": {
@@ -287,22 +305,25 @@ def _centred(picture, cx, cy, width, height, share):
     return [round(v, 5) for v in (x0, y0, min(1.0, x0 + w / width), min(1.0, y0 + h / height))]
 
 
-def clean(db, review, raw, previous=None, *, actor=""):
+def clean(db, review, raw, previous=None, *, actor="", source=None):
     """Validate a new markup, or changes applied to a saved one, and return the complete stored body."""
     raw = dict(store.obj(raw))
     create = previous is None
-    allowed = EDITABLE | {"id", "doc", "page", "type", "at", "find", "occurrence"} if create else EDITABLE
+    allowed = EDITABLE | {"variant", "id", "doc", "page", "type", "at", "find", "occurrence"} if create else EDITABLE
     if set(raw) - allowed:
         raise Problem("Unknown or read-only markup fields: " + ", ".join(sorted(set(raw) - allowed)))
     if not create and not raw:
         raise Problem("Supply at least one change")
     kind = raw.get("type") if create else previous["type"]
+    # Accept the measurement name as well as the PDF drawing term. Canonicalize
+    # at intake so batch creates, undo, takeoffs and export share a single type.
+    if kind == "distance": kind = "dimension"
     if kind not in TYPES:
         raise Problem("Unknown markup type. Use one of: " + ", ".join(TYPES))
     boxed, measured = kind in TEXT_BOXES, kind in measure.TYPES
     body = dict(STYLE, **TYPE_STYLE.get(kind, {}), text="", comment="", author=actor) if create else dict(previous)
     if create:
-        source = store.source(db, review, raw.get("doc"))
+        source = source or store.source(db, review, raw.get("doc"))
         body.update(doc=source["id"], page=raw.get("page"), type=kind)
     else:
         source = store.source(db, review, body["doc"])
@@ -321,6 +342,12 @@ def clean(db, review, raw, previous=None, *, actor=""):
         body["z"] = _number(raw["z"], "z", -MAX_Z, MAX_Z, Z_PLACES)
     elif create:
         body["z"] = top_of(db, review, body["doc"], body["page"]) + 1.0
+    if "pdf_note" in raw:
+        if boxed or measured:
+            raise Problem("Edit the markup text instead of a separate PDF note.")
+        # Preserve an explicit empty string so a removed note does not come
+        # back from the source annotation at the next export.
+        body["pdf_note"] = store.string(raw["pdf_note"], "PDF note", False, 8000)
     if "comment" in raw:
         link = raw["comment"]
         if not isinstance(link, str): raise Problem("comment must be a comment ID or an empty string")
@@ -349,6 +376,13 @@ def clean(db, review, raw, previous=None, *, actor=""):
         unit = measure.check_unit(kind, raw["unit"])
         if unit: body["unit"] = unit
         else: body.pop("unit", None)
+    if "calibration" in raw:
+        if not measured or kind=="count":raise Problem("Only a measured drawing has a calibration.")
+        if raw["calibration"] is None:
+            body.pop("calibration",None)
+        else:
+            measure.drawing_scale(raw["calibration"])
+            body["calibration"]=dict(raw["calibration"])
     if "precision" in raw:
         if not measured: raise Problem("Only a measurement has precision")
         if type(raw["precision"]) is not int or not 0 <= raw["precision"] <= 4: raise Problem("precision must be a whole number of decimal places from 0 to 4")
@@ -426,13 +460,31 @@ def clean(db, review, raw, previous=None, *, actor=""):
     if given:
         raise Problem(kind.capitalize() + " markups do not use: " + ", ".join(sorted(given)))
 
+    if "variant" in raw:
+        variant = raw["variant"]
+        if not (kind == "polygon" and variant == "PolygonCloud" or
+                kind == "text" and variant == "Text" and body.get("rect") or
+                kind == "highlight" and body.get("quads") and variant in ("Underline", "StrikeOut", "Squiggly")):
+            raise Problem("This PDF annotation style does not fit its markup geometry.")
+        body["variant"] = variant
+    if kind == "callout" or body.get("paths"):
+        body.pop("variant", None)
+
     # Content and sizing rules that depend on the page.
-    if boxed:
+    if body.get("variant") == "Text":
+        if not body["text"].strip(): raise Problem("Enter the text for this sticky note")
+    elif boxed:
         if not body["text"].strip(): raise Problem("Enter the text for this " + ("callout" if kind == "callout" else "text box"))
         if body["rect"] is None:
             x, y = _point(raw["at"], "at")
             limit = max(60.0, min(width * .34, (1 - x) * width))
             body["rect"] = [x, y, min(1.0, x + draw.natural_text_width(body["text"], body["size"], limit) / width), y]
+        # Resize in the box's own writing direction on a turned page.
+        turn=body.get("page_turn",0)
+        if turn:
+            from page_geometry import moved
+            body["rect"]=moved({"rect":body["rect"]},-turn)["rect"]
+            if turn in (90,270):width,height=height,width
         x0, y0, x1, y1 = body["rect"]
         if (x1 - x0) * width < body["size"] * 2:
             x1 = min(1.0, x0 + body["size"] * 2 / width)
@@ -440,9 +492,14 @@ def clean(db, review, raw, previous=None, *, actor=""):
         _, need = draw.fit_text_box(body["text"], body["size"], (x1 - x0) * width)
         if need > height: raise Problem("This text is too long for the page at this size. Shorten it or use a smaller font.")
         # The box always holds its words. A box that fits is exactly that tall; a box sized by hand only grows.
+        if create and "rect" in raw and "fit" not in raw and (y1-y0)*height>need:
+            body["fit"]=False     # an explicit frame reserves the extra space
         tall = need if body.get("fit", True) else max(need, (y1 - y0) * height)
         y0 = max(0.0, min(y0, 1 - tall / height))           # slide up when it would run off the bottom of the sheet
         body["rect"] = [round(v, 5) for v in (x0, y0, x1, min(1.0, y0 + tall / height))]
+        if turn:
+            body["rect"]=moved({"rect":body["rect"]},turn)["rect"]
+            if turn in (90,270):width,height=height,width
     elif kind == "stamp":
         chosen = raw.get("stamp") if "stamp" in raw else None
         if chosen is not None:
@@ -580,8 +637,12 @@ def upgrade(db):
     """Bring records written by an earlier version up to date. Called once each time the workspace is opened."""
     if db.execute("PRAGMA user_version").fetchone()[0] >= store.DATA_VERSION:
         return
-    with db:
-        db.execute("BEGIN IMMEDIATE")
+    # Recovery also upgrades inside an existing workspace transaction. Do
+    # not start a nested transaction or commit the caller's other work.
+    from contextlib import nullcontext
+    with nullcontext() if db.in_transaction else db:
+        if not db.in_transaction:
+            db.execute("BEGIN IMMEDIATE")
         # A callout used to hold one arrow as tip. A text box now holds a list of them, so it can carry several.
         old = db.execute("SELECT review,id,body FROM markups WHERE json_extract(body,'$.tip') IS NOT NULL").fetchall()
         for review, id, body in old:
@@ -600,6 +661,14 @@ def upgrade(db):
             record = json.loads(body)
             record["z"] = float(counts[sheet])
             db.execute("UPDATE markups SET body=? WHERE review=? AND id=?", (store.pack(record), review, id))
+        # Recover the oldest available revision even when the current
+        # PDF has no annotations to import. Persist both changes together.
+        import native_pdf, pages
+        for review, data in db.execute("SELECT review,body FROM sources").fetchall():
+            source = json.loads(data)
+            pages.retain_legacy_original(db, review, source)
+            if source["pages"] and store.blob_path(source["sha256"]).is_file():
+                native_pdf.intake(db, review, source, "MarkZeroPDF", "upgrade", upgrade=True)
         db.execute(f"PRAGMA user_version={int(store.DATA_VERSION)}")
 
 
@@ -645,7 +714,10 @@ def scale_of(db, review, doc, page, cache=None):
 def _sheet(db, review, body, cache):
     """Page size and scale for the sheet a markup is on. The scale is only looked up for a measurement."""
     width, height = page_size(_source(db, review, body["doc"], cache), body["page"])
-    scale = scale_of(db, review, body["doc"], body["page"], cache) if body["type"] in measure.TYPES else None
+    if "calibration" in body:
+        scale=measure.drawing_scale(body["calibration"])
+    else:
+        scale = scale_of(db, review, body["doc"], body["page"], cache) if body["type"] in measure.TYPES else None
     return width, height, scale
 
 
@@ -661,6 +733,7 @@ def present(db, review, id, version, body, *, render=False, compact=False, cache
     if body["type"] in measure.TYPES:
         width, height, scale = _sheet(db, review, body, cache)
         row["measure"] = measure.read(body, width, height, scale)
+        if "calibration" in body:row["measure"]["drawing_scale"]=scale["label"]
     if compact:
         # Keep agent listings short. The full outline stays available through markup_get.
         for key, limit in (("paths", 0), ("quads", 4), ("points", 24)):
@@ -718,23 +791,43 @@ def _update(db, review, id, version, changes, actor, client, cache):
 def _delete(db, review, id, version, actor, client):
     id, body, version = _current(db, review, id, version)
     db.execute("DELETE FROM markups WHERE review=? AND id=?", (review, id))
-    store.event(db, actor, client, review, id, "markup.delete", dict(_summary(body), before=body))
+    store.event(db, actor, client, review, id, "markup.delete", dict(_summary(body), before=body, version=version))
     return dict(_summary(body), id=id, version=version, deleted=True)
+
+
+def batch_actions(actions):
+    """Validate and canonicalize before authorizing, previewing or writing."""
+    if not isinstance(actions, list) or not 1 <= len(actions) <= MAX_BATCH:
+        raise Problem(f"actions needs 1 to {MAX_BATCH} changes")
+    required = {"create": {"markup"}, "update": {"id", "version", "changes"}, "delete": {"id", "version"}}
+    out = []
+    for number, item in enumerate(actions, 1):
+        where = f"Change {number} of {len(actions)}: " if len(actions) > 1 else ""
+        if not isinstance(item, dict):
+            raise Problem(where + "Each markup action must be an object.")
+        if "action" in item:
+            verb = item["action"]
+            if not isinstance(verb, str) or verb not in required:
+                raise Problem(where + "Choose create, update or delete.")
+            if set(item) - {"action"} != required[verb]:
+                raise Problem(where + verb + " needs exactly: " + ", ".join(sorted(required[verb])))
+            detail = item["markup"] if verb == "create" else {k: v for k, v in item.items() if k != "action"}
+        else:
+            verb, detail = next(iter(item.items())) if len(item) == 1 else (None, None)
+        if verb not in required or not isinstance(detail, dict):
+            raise Problem(where + "Use action=create with markup, action=update with id, version and changes, or action=delete with id and version.")
+        if verb != "create" and set(detail) != required[verb]:
+            raise Problem(where + verb + " needs exactly: " + ", ".join(sorted(required[verb])))
+        out.append({verb: detail})
+    return out
 
 
 def _batch(db, review, actions, actor, client, render, cache):
     """Several creates, updates and deletes in the caller's one transaction: a refusal undoes them all."""
-    if not isinstance(actions, list) or not 1 <= len(actions) <= MAX_BATCH:
-        raise Problem(f"actions needs 1 to {MAX_BATCH} changes")
-    needs = {"create": None, "update": {"id", "version", "changes"}, "delete": {"id", "version"}}
     results = []
-    for number, action in enumerate(actions, 1):
+    for number, action in enumerate(batch_actions(actions), 1):
         where = f"Change {number} of {len(actions)}: " if len(actions) > 1 else ""
-        verb, detail = next(iter(action.items())) if isinstance(action, dict) and len(action) == 1 else (None, None)
-        if verb not in needs or not isinstance(detail, dict):
-            raise Problem(where + "each change is {\"create\": markup}, {\"update\": {id, version, changes}} or {\"delete\": {id, version}}")
-        if needs[verb] is not None and set(detail) != needs[verb]:
-            raise Problem(where + verb + " needs exactly: " + ", ".join(sorted(needs[verb])))
+        verb, detail = next(iter(action.items()))
         try:
             if verb == "create":
                 results.append(present(db, review, *_create(db, review, detail, actor, client, cache), render=render, cache=cache))
@@ -928,6 +1021,7 @@ def measurements(db, review, p):
         body = json.loads(r["body"])
         width, height, scale = _sheet(db, review, body, cache)
         reading = measure.read(body, width, height, scale)
+        if "calibration" in body:reading["drawing_scale"]=scale["label"]
         rows.append(dict(id=r["id"], doc=r["doc"], page=r["page"], type=body["type"], label=" ".join(body.get("text", "").split()),
                          precision=body.get("precision", 2), **{k: v for k, v in reading.items() if k != "kind"}))
     return dict(rows=rows, totals=measure.totals(rows))
@@ -1018,7 +1112,7 @@ SUBJECTS = {"dimension": "Length Measurement", "polylength": "Polylength Measure
             "angle": "Angle Measurement", "radius": "Radius Measurement", "count": "Count Measurement"}
 
 
-def page_entries(db, review, doc, page=None, *, times=False, tabs=False):
+def page_entries(db, review, doc, page=None, *, times=False, tabs=False, pin_refs=None):
     """Markups of a source grouped by page, each with its display list and annotation details.
 
     With tabs, a text box linked to a comment also carries that comment's numbered tab, as it does on the sheet.
@@ -1032,6 +1126,7 @@ def page_entries(db, review, doc, page=None, *, times=False, tabs=False):
         for r in db.execute("""SELECT entity,MIN(at),MAX(at) FROM events WHERE review=?
                                AND action IN ('markup.create','markup.update') GROUP BY entity""", (review,)):
             moments[r[0]] = (r[1], r[2])
+    if tabs and pin_refs is None: pin_refs = store.review_pin_references(db,review)
     comments, cache, pages = {}, {}, {}
     for r in rows:
         body = _linked(db, review, json.loads(r["body"]))
@@ -1061,12 +1156,12 @@ def page_entries(db, review, doc, page=None, *, times=False, tabs=False):
             contents = measure.caption(body, reading) + ("\n" + note if note else "")
             subject = SUBJECTS[body["type"]]
         else:
-            contents = note
+            contents = "\n".join(dict.fromkeys(t for t in (body.get("pdf_note"), note) if t))
         if body["type"] in ("stamp", "image"):
             subject = body.get("text") or (picture or {}).get("name", "")
         if tabs and linked and body["type"] in TEXT_BOXES:
             box = tuple(v * (width if i % 2 == 0 else height) for i, v in enumerate(body["rect"]))
-            items = items + draw.tab_items(box, body["comment"].split("-")[-1], PIN_COLORS.get(linked["status"], PIN_COLORS["unaddressed"]), width, height)
+            items = items + draw.tab_items(box, pin_refs[body["comment"]], PIN_COLORS.get(linked["status"], PIN_COLORS["unaddressed"]), width, height)
         created, modified = moments.get(r["id"], ("", ""))
         info = dict(author=body.get("author") or "MarkZeroPDF", contents=contents[:8000], subject=subject[:120],
                     created=pdf_date(created), modified=pdf_date(modified))
@@ -1087,15 +1182,22 @@ def _give_others_a_turn():
         store.PDF_LOCK.acquire()
 
 
-def export_pdf(review, doc, *, flatten=False, pins=False, pages=None, markups=True, pin_ids=None):
+def export_pdf(review, doc, *, flatten=False, pins=False, pages=None, markups=True, pin_ids=None, mode=None):
     """A copy of a PDF source with the review's markups written in as annotations.
 
     Returns the download name, the file bytes and how many markups and pins were written. The stored source is
     read only. With pins, comment pins become sticky notes and linked text boxes show their comment's tab; pin_ids,
     when given, keeps only those comments' pins. With flatten, every annotation becomes part of the page so it can no
     longer be moved or removed. pages, when given, lists the page numbers the copy holds, in their order; without
-    markups the copy carries none of the review's markups, only what the file itself holds.
+    markups the copy has page content, links and form widgets but no annotations.
+    The embedded source annotations are only exposed unchanged by explicit mode=source.
     """
+    mode=mode if mode is not None else "current" if markups else "clean"
+    if mode not in ("current","clean","source","original"):raise Problem("Choose current, clean, source or original output.")
+    if mode=="original" and (flatten or pages is not None):
+        raise Problem("Original returns the intact, complete file. Choose source for page selection or flattening.")
+    markups=mode=="current"
+    if pins and not markups:raise Problem("Comment pins require the current review.")
     with store.connection() as db:
         store.require_review(db, review)
         source = store.source(db, review, doc)
@@ -1106,15 +1208,16 @@ def export_pdf(review, doc, *, flatten=False, pins=False, pages=None, markups=Tr
         if any(type(n) is not int or not 1 <= n <= count for n in chosen):
             raise Problem(f"pages lists page numbers of this PDF, from 1 to {count}")
         wanted = set(chosen)
+        pin_refs = store.review_pin_references(db,review) if pins else None
         if not markups:
             entries = {}
         elif len(wanted) <= 20 < count:
             # A few sheets of a long set: read only theirs.
             entries = {}
             for number in sorted(wanted):
-                entries.update(page_entries(db, review, source["id"], number, times=True, tabs=pins))
+                entries.update(page_entries(db, review, source["id"], number, times=True, tabs=pins, pin_refs=pin_refs))
         else:
-            entries = {n: e for n, e in page_entries(db, review, source["id"], times=True, tabs=pins).items() if n in wanted}
+            entries = {n: e for n, e in page_entries(db, review, source["id"], times=True, tabs=pins, pin_refs=pin_refs).items() if n in wanted}
         marked = sum(len(e) for e in entries.values())
         pinned = 0
         if pins:
@@ -1129,7 +1232,7 @@ def export_pdf(review, doc, *, flatten=False, pins=False, pages=None, markups=Tr
                 words = [r["id"] + " · " + store.STATES.get(c["status"], c["status"]), c["text"]]
                 if c["response"]: words.append("Response: " + c["response"])
                 note = dict(id="PIN-" + r["id"], type="note", color=color, width=0.0, opacity=1.0, dashed=False)
-                items = draw.pin_items(c["x"] * width, c["y"] * height, r["id"].split("-")[-1], color, width, height)
+                items = draw.pin_items(c["x"] * width, c["y"] * height, pin_refs[r["id"]], color, width, height)
                 info = dict(author=c["reviewer"] or c["owner"] or "MarkZeroPDF", contents="\n".join(words)[:8000],
                             subject="Comment " + r["id"], created=pdf_date(""), modified=pdf_date(""))
                 entries.setdefault(c["page"], []).append(dict(markup=note, items=items, info=info))
@@ -1137,23 +1240,44 @@ def export_pdf(review, doc, *, flatten=False, pins=False, pages=None, markups=Tr
     fitz = _fitz()
     import markup_pdf
     try:
-        with store.PDF_LOCK, fitz.open(store.blob_path(source["sha256"]), filetype="pdf") as pdf:
+        file=source.get("original",source) if mode=="original" else source
+        path=store.blob_path(file["sha256"])
+        passthrough=mode in ("source","original") and not flatten and chosen==list(range(1,count+1))
+        with store.PDF_LOCK, fitz.open(path, filetype="pdf") as pdf:
             if chosen != list(range(1, count + 1)):
                 # The copy holds the chosen pages in their order. Each keeps the markups of the page it was.
                 pdf.select([n - 1 for n in chosen])
                 entries = {place: entries[n] for place, n in enumerate(chosen, 1) if n in entries}
-            markup_pdf.mark(pdf, entries, image_bytes, between=_give_others_a_turn)
+            if markups:
+                import native_pdf
+                native_pdf.separate(pdf, source, entries, chosen)
+            elif mode=="clean":
+                import native_pdf
+                native_pdf.without_markup(pdf)
+            if entries:markup_pdf.mark(pdf, entries, image_bytes, between=_give_others_a_turn)
+            # Counts describe the actual delivered annotation set, including
+            # locked or unsupported source items, not just the editable layer.
+            marked=max(0,sum(1 for page in pdf for _, kind, _ in page.annot_xrefs()
+                             if kind not in (fitz.PDF_ANNOT_WIDGET,fitz.PDF_ANNOT_LINK,fitz.PDF_ANNOT_POPUP))-pinned)
             if flatten:
                 pdf.bake(annots=True, widgets=False)
             # Drop the few objects left unreferenced by this run. Merging duplicate objects is slow on a
             # large set and saves almost nothing.
-            data = pdf.tobytes(garbage=1, deflate=True)
+            if passthrough:
+                # Do not even re-serialize an unchanged revision: this would
+                # rewrite the trailer and could invalidate a digital signature.
+                data=path.read_bytes()
+                if len(data)!=file["size"] or hashlib.sha256(data).hexdigest()!=file["sha256"]:
+                    raise Problem("The retained PDF could not be verified. Restore a verified backup.",409)
+            else:
+                data=pdf.tobytes(garbage=1,deflate=True)
     except Problem:
         raise
     except Exception as exc:
         raise Problem("The marked-up PDF could not be written: " + str(exc), 422) from None
     stem = re.sub(r"\.pdf$", "", source["name"], flags=re.I)
-    return stem + (" - flattened markup.pdf" if flatten else " - markup.pdf"), data, dict(markups=marked, pins=pinned)
+    suffix={"current":"markup","source":"source annotations","original":"retained original","clean":"page content"}[mode]
+    return stem + (" - " + ("flattened " if flatten else "") + suffix + ".pdf"), data, dict(markups=marked, pins=pinned)
 
 
 def pdf_date(stamp):

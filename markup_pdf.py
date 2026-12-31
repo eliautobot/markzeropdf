@@ -32,6 +32,8 @@ FONT_NAMES = {draw.SANS: "PRSans", draw.BOLD: "PRSansBold"}
 
 def subtype(markup):
     """The PDF annotation type a markup is written as."""
+    if markup.get("variant") in ("Underline", "StrikeOut", "Squiggly", "Text"):
+        return markup["variant"]
     if markup["type"] == "highlight" and markup.get("paths"):
         return "Ink"                    # drawn by hand: a wide see-through pen stroke
     return SUBTYPES[markup["type"]]
@@ -66,6 +68,7 @@ def measure_dictionary(markup, scale, user_unit, text, turned=False):
         distance = one(measure.LABELS[length], measure.LENGTH[base] / measure.LENGTH[length])
     label = sheet.get("label") or "1 in = 1 in"
     # A profile is stretched along the height of the sheet as it is read, whichever of the page's axes that is.
+    if sheet.get("swap_axes"):turned=not turned
     across, upright = (per_unit / stretch, per_unit) if turned else (per_unit, per_unit / stretch)
     parts = [f"/Type /Measure /Subtype /RL /R {text(label)} /X [{one(measure.LABELS[base], across)}]"]
     if stretch != 1:
@@ -105,7 +108,7 @@ def display_matrix(page):
         box = fitz.Rect(media)
     kind, value = page.parent.xref_get_key(page.xref, "UserUnit")
     try:
-        unit = float(value) if kind in ("int", "real") and float(value) > 0 else 1.0
+        unit = float(value) if kind in ("int", "real", "float") and float(value) > 0 else 1.0
     except ValueError:
         unit = 1.0
     u = 1 / unit
@@ -179,7 +182,9 @@ class Writer:
                 x0, y0, x1, y1 = item["rect"]
                 name = images.setdefault(item["sha256"], "Im" + str(len(images)))
                 # Image space is a unit square with y up. Flip it into the y-down display frame.
-                out.append(f"{num(x1 - x0)} 0 0 {num(y0 - y1)} {num(x0)} {num(y1)} cm /{name} Do")
+                w,h=x1-x0,y1-y0
+                transform={0:(w,0,0,-h,x0,y1),90:(0,h,w,0,x0,y0),180:(-w,0,0,h,x1,y0),270:(0,-h,-w,0,x1,y1)}[item.get("turn",0)]
+                out.append(" ".join(num(v) for v in transform)+f" cm /{name} Do")
             out.append("Q")
         out.append("Q")
         parts = []
@@ -206,6 +211,9 @@ class Writer:
         refs = []
         for entry in entries:
             markup, items, info = entry["markup"], entry["items"], entry["info"]
+            if entry.get("unchanged"):
+                refs.append(entry["original"])
+                continue
             box = draw.bounds(items)
             if not box:
                 continue
@@ -224,16 +232,18 @@ class Writer:
                       f"/NM {text(markup['id'])} /T {text(info['author'])} /Subj {text(info.get('subject') or SUBJECTS[kind])}",
                       f"/Contents {text(info.get('contents', ''))} /M {text(info['modified'])} /CreationDate {text(info['created'])}",
                       f"/CA {num(markup['opacity'])}"]
-            stroke_width = markup["width"]
-            border = f"/BS <</W {num(stroke_width)} /S /{'D /D [' + ' '.join(num(v) for v in draw._dash(markup)) + ']' if markup.get('dashed') else 'S'}>>"
+            stroke_width = markup["width"] / user_unit
+            border = f"/BS <</W {num(stroke_width)} /S /{'D /D [' + ' '.join(num(v / user_unit) for v in draw._dash(markup)) + ']' if markup.get('dashed') else 'S'}>>"
             if markup.get("rect"):
                 r = markup["rect"]
                 inner = fitz.Rect(point(r[:2]), point(r[2:]))
                 inner.normalize()
-                margins = f"/RD [{num(inner.x0 - area.x0)} {num(area.y1 - inner.y1)} {num(area.x1 - inner.x1)} {num(inner.y0 - area.y0)}]"
-            if kind in ("text", "callout"):
+                margins = f"/RD [{num(inner.x0 - area.x0)} {num(inner.y0 - area.y0)} {num(area.x1 - inner.x1)} {num(area.y1 - inner.y1)}]"
+            if markup.get("variant") == "Text":
+                fields.append(f"/Name /Note /Open false /C [{rgb(markup.get('fill') or markup['color'])}]")
+            elif kind in ("text", "callout"):
                 # FreeText keeps the text colour in its default appearance and uses C for the box fill.
-                fields.append(f"/DA ({rgb(markup['color'])} rg /Helv {num(markup['size'])} Tf) /Q 0 {border} {margins}")
+                fields.append(f"/DA ({rgb(markup['color'])} rg /Helv {num(markup['size'] / user_unit)} Tf) /Q 0 {border} {margins}")
                 if markup.get("fill"):
                     fields.append(f"/C [{rgb(markup['fill'])}]")
                 if markup.get("tips"):
@@ -248,6 +258,11 @@ class Writer:
                 fields.append(f"/C [{rgb(markup['color'])}]")
             if kind in measure.TYPES and kind != "count":
                 scale = measure_dictionary(markup, entry.get("scale"), user_unit, text, turned)
+                # Keep non-standard distinctions separate from the portable
+                # /Measure and /IT fields. Other editors need only those fields.
+                if not entry.get("scale") or kind in ("angle","radius"):
+                    calibrated="true" if entry.get("scale") else "false"
+                    fields.append(f"/MarkZeroPDF <</V 1 /Kind /{kind.title()} /Calibrated {calibrated}>>")
                 intent = f"/IT /{INTENTS[kind]} " if kind in INTENTS else ""
                 if kind == "dimension":
                     fields.append(f"/L [{flat(markup['points'])}] {border} /LE [/ClosedArrow /ClosedArrow] /IC [{rgb(markup['color'])}] "
@@ -257,12 +272,22 @@ class Writer:
                     if kind == "area" and markup.get("fill"):
                         fields.append(f"/IC [{rgb(markup['fill'])}]")
             elif kind == "count":
-                fields.append("/Name /Count")
+                # Counts travel as a standard Stamp, with optional relative
+                # point geometry. A moved stamp keeps all of its count markers.
+                coords=[]
+                for x,y in markup["points"]:
+                    location=point((x,y))
+                    coords.extend([(location.x-area.x0)/area.width,(location.y-area.y0)/area.height])
+                packed=" ".join(real(round(max(0.,min(1.,v)),8)) for v in coords)
+                fields.append("/Name /Count /MarkZeroPDF <</V 1 /Kind /Count /Points ["+packed+"]>>")
             elif kind == "image":
                 fields.append("/Name /Image")
             elif kind == "highlight" and markup.get("paths"):
+                fields.append("/BM /Multiply")
                 fields.append("/InkList [" + " ".join("[" + flat(path) + "]" for path in markup["paths"]) + "] " + border)
             elif kind == "highlight":
+                if not markup.get("variant"):
+                    fields.append("/BM /Multiply")
                 # QuadPoints order is top-left, top-right, bottom-left, bottom-right for each quad.
                 quads = [[q[0:2], q[2:4], q[6:8], q[4:6]] for q in markup["quads"]]
                 fields.append("/QuadPoints [" + " ".join(flat(q) for q in quads) + "]")
@@ -278,6 +303,8 @@ class Writer:
                     fields.append(f"/LE [/None /ClosedArrow] /IC [{rgb(markup['color'])}]")
             elif kind in ("polyline", "polygon"):
                 fields.append(f"/Vertices [{flat(markup['points'])}] {border}")
+                if markup.get("variant") == "PolygonCloud":
+                    fields.append("/IT /PolygonCloud /BE <</S /C /I 1>>")
                 if kind == "polygon" and markup.get("fill"):
                     fields.append(f"/IC [{rgb(markup['fill'])}]")
             elif kind == "pen":
@@ -289,6 +316,10 @@ class Writer:
                 fields.append("/Name /Comment /Open false")
             annot = doc.get_new_xref()
             doc.update_object(annot, "<<" + " ".join(fields) + ">>")
+            if entry.get("original"):
+                import native_pdf
+                native_pdf.revise(doc, entry["original"], annot, markup)
+                annot = entry["original"]
             refs.append(annot)
         if refs:
             self.attach(page, refs)
@@ -320,7 +351,7 @@ def mark(doc, pages, image_bytes, between=None):
     render or inspect after this call: a page object opened earlier keeps the annotation list it started with.
     """
     writer = Writer(doc, image_bytes)
-    writer.prepare([entry["items"] for entries in pages.values() for entry in entries])
+    writer.prepare([entry["items"] for entries in pages.values() for entry in entries if not entry.get("unchanged")])
     count = 0
     for number in sorted(pages):
         if not 1 <= number <= doc.page_count:

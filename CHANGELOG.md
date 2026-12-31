@@ -2,7 +2,21 @@
 
 Versions follow [Semantic Versioning](https://semver.org).
 
-## Unreleased
+## 0.1.0 — Studio
+
+- **Separate reviews by default.** Identical bytes no longer choose another review. Open an independent copy or explicitly resume. Save status distinguishes a local edit from a confirmed PDF save.
+- **Output and recovery.** Choose current review, page content only, original marks on current pages or the original retained file. Review the recipient preview. Page history and retained originals are part of verified recovery.
+- **Studio.** Read, Mark up and Review modes, a professional dock, tabs, command search, touch favorites, accessible motion settings, searchable text, bookmarks, English OCR, form editing, ink signing, page tools, image-only redacted copies and a unified review list.
+- **Agent controls.** Current-state evidence, selective approvals, visual comparisons, restricted connections, connected suggestion inbox, specialist review, usage reporting and guarded undo. The default approval requirement now covers even one document edit.
+- **Business review.** Revision matching, overlays, reusable tools, batch assignment, quantities, sign-off and checked delivery archives.
+- **Upgrade note.** Workspace format 6. Back up before migration. Older builds cannot read the new data; retain a separate backup for rollback.
+
+### Also included from the 0.0.3 preview (not a separate public release)
+
+- **Edit existing PDF annotations.** Supported embedded drawings, notes, text markups and callouts open as
+  selectable markups. Save edits as standard PDF annotations, without leaving the original underneath. Unchanged
+  annotations keep their original appearance. Locked, unsupported and flattened content is not converted.
+- Existing review workspaces upgrade once; back up before upgrading. Earlier versions cannot read the new workspace.
 
 - **Comments & pins.** **Previous comment** beside **Next comment**. A trash button on an open card deletes
   a pin only (the comment stays in the Register) or the comment with its pin. **Expand all** now opens every card with

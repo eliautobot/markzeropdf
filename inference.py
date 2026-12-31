@@ -252,6 +252,8 @@ class Endpoint(Connection):
                     raise
         self.check(generation)
         try:
+            import agent_usage
+            agent_usage.record(result.get("usage"))
             choice = result["choices"][0]
             if choice.get("finish_reason") in ("length","content_filter"):
                 raise Problem("The model stopped before completing its response. Check its context and output limits.",502)

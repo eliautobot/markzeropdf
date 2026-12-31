@@ -10,7 +10,7 @@ installs for your Windows user only, needs no administrator rights and no Python
 menu. The portable zip beside it needs no installation: extract it anywhere and run `MarkZeroPDF.exe`. See
 [The Windows app](#the-windows-app) for where it keeps your records and how to update it.
 
-**The Android app** (phones and tablets, Android 7 or newer). Download `MarkZeroPDF-<version>-android.apk` from the
+**The Android app** (64-bit ARM phones and tablets, Android 7 or newer). Download `MarkZeroPDF-<version>-android.apk` from the
 Releases page on the phone and open it. See [The Android app](#the-android-app).
 
 **From source.** On Windows, follow [Start on Windows](#start-on-windows) below. The service is plain Python and is
@@ -19,7 +19,7 @@ expected to run on macOS and Linux with `python -m pip install -r requirements.t
 
 ## What it is
 
-A local HTML workspace for reviewing marked plans, estimates, quantity reports and off-sheet comments, and for marking up the sheets themselves. The dashboard, command line and MCP adapter all edit the same SQLite records through one HTTP service, so anything a reviewer can do an AI agent can do too. It is also a plain PDF app: it opens any PDF by itself, with the same markup and measuring tools and nothing to set up.
+A local HTML workspace for reviewing marked plans, estimates, quantity reports and off-sheet comments, and for marking up the sheets themselves. The dashboard, command line and MCP adapter use the same review service. Agents can operate on documents, follow review state and propose changes within their assigned scope. Approvals, credentials, local file access and other host-only actions stay with the reviewer. It is also a plain PDF app: it opens any PDF by itself, with the same markup and measuring tools and nothing to set up.
 
 ## Start on Windows
 
@@ -32,11 +32,63 @@ If Python is not installed, the launcher says so and points to https://www.pytho
 
 An unconfigured copy listens on port 8743 and keeps its records in the `data` folder beside the program. `instance.json` in the folder can set `port`, `data_directory` and `web_directory`. If the port is taken, the launcher tells you whether another copy of MarkZeroPDF or a different program has it and how to choose a free one. The bundled PDF viewer works offline.
 
+## Upgrading to Studio
+
+1. Finish editing, save important PDFs back to files and keep a separate copy of your existing workspace. On desktop, close the app before copying its data folder, or use the backup command in [Recovery](#recovery-and-verification) on versions that provide it. A saved PDF alone does not contain the entire review history.
+2. Install the Windows update over the same installation, use a separate extracted folder for a portable copy, or update a source copy in place. On Android, use the signed ARM64 APK from the project release and choose **Update**, not uninstall. Removing the Android app can erase its private workspace.
+3. On first open, Studio checks an older review database and archives it privately under its data folder in **snapshots** before upgrading to format 6. Keep enough free space for the additional copy. If a source file is missing or the backup fails, address that problem and retry. Do not delete the originals or the snapshot.
+4. Check an existing review, its page order, marks and comments. An older app cannot read format 6. For rollback, use your separate pre-upgrade copy with the matching older version, not the live Studio data. The automatic snapshot is not an off-device backup. Android's private storage is not an ordinary Downloads folder.
+
+The 0.0.2 source updater installs the program but may omit the optional README illustrations and release documentation. [The website](https://markzeropdf.com/) and [repository](https://github.com/eliautobot/markzeropdf) have those materials. The complete user guide is bundled in the app.
+
+## Start here: the Studio workspace
+
+Open a PDF from Home, or pick up an existing review. You do not need to connect a model or create a project. Use the document tabs to switch files. **Ctrl+K** finds commands by name. Star a command to keep it nearby. The professional dock layout is available when you want several panels on screen.
+
+- **Read** keeps the page in focus. Search across sheets with **Ctrl+F**, select text, follow a result or add a bookmark. Text selection needs a text layer. For scans, choose **PDF tools → Recognize text**.
+- **Mark up** brings forward drawing and measurement tools. Select an existing object to change it; double-click text to edit. On a small screen tap **All** to find and star tools, then **Style** for color, fill, width and opacity. Changes apply as you go. Tap **Done** to return to the drawing. Undo and redo are separate from the PDF save.
+- **Review** shows comments, drawings, measurements and protected items together. Select a record to visit its page. Search, filter, assign work and check the current sign-off. Link a pin rather than retyping an existing finding.
+
+### Work with PDFs from other editors
+
+An editable PDF annotation is an object on the page. Supported notes, text markups, shapes, strokes and callouts can be selected, modified and saved as annotations. Preserve the source while checking the results. Read-only, locked or unsupported objects may be visible without handles. A flattened mark or a scan is just page content: OCR can make text searchable, not reconstruct a drawing or its author. Use a new annotation for corrections. A PDF containing certificate signatures may lose signature validity if changed; keep the signed original.
+
+### PDF tools
+
+- **Fill a form** edits supported PDF fields. Apply or discard your draft in the current tab. **Sign by hand** places visible ink, not a cryptographic signature or an identity check.
+- **Recognize text** uses the included English language data locally. The quality depends on the scan; check the words before relying on them. Use page Undo for an unwanted conversion.
+- Organize or split pages, merge another PDF, rotate selected sheets, manage bookmarks or compress a copy. Check the resulting page order, size and fields. Compression does not guarantee a smaller output.
+- **Redact a copy** creates a separate image-based PDF. Mask each sensitive region, inspect the preview and verify every resulting page. The derivative sacrifices searchable text, links, forms and editable annotations. The original, workspace and backups still contain the information. Drawing an opaque rectangle or flattening is not redaction.
+
+### Choose exactly what to send
+
+| Include | What the recipient receives |
+|---|---|
+| Current review | Current pages with the reviewed annotations. Include public responses only when intended. Flatten only when you do not want the annotation objects. |
+| Page content only | Removes annotations. Existing page artwork, form entries and links can still convey information. Not a privacy scrub. |
+| Source marks on current pages | The source annotations, **including ones removed from the review**, with today's page order and form entries. |
+| Original file · all pages | The earliest file retained here, including any removed pages, annotations, form values and attachments. It may not predate a legacy workspace. |
+
+Check the recipient preview. Files containing annotations can include authors, notes or metadata. Review the file itself before sending, even if private workflow notes are excluded from a register.
+
+### Review changes with an assistant
+
+1. Open the assistant. Choose the smallest useful sharing scope and check the provider. Restrict both data and write permissions. Read only prevents edits, not transmission of data you explicitly share.
+2. Ask a specific question. Specialist review can combine independent checks with verification. A source chip opens the cited page and, when available, the exact point. If evidence is stale or missing, ask for a fresh check. Evidence locates a claim; it does not establish that the claim is correct.
+3. Inspect the action cards. Uncheck any unwanted actions. Dependent edits are grouped. Choose **Before & after** where a page preview is available. **Details** exposes the recorded operation; colors, text and other changed values are compared separately.
+4. Approve only the selection you reviewed, or cancel. A stale transaction must be proposed again. Expand the usage receipt for reported tokens and cost. Missing provider prices are unknown, not zero. Undo is available for eligible edits only, while the required revision still matches.
+
+### Prepare a review package
+
+Save a reusable drawing style into a tool set; place it without copying private review notes. Check the drawing scale before taking quantities. Compare revisions with side-by-side, overlay or swipe views; verify page matching if pages moved. Select comments to assign an owner and due date. Review quantities by compatible units and export the itemized workbook. Submit the current revision for a human decision. A later change makes the previous approval out of date.
+
+Inspect the delivery preview, then open the resulting ZIP: a marked PDF, public register, summary, quantity workbook and manifest. The manifest checks file integrity, not identity. This is a local review workflow, not multi-user authentication or an organization-wide approval system.
+
 ## Open a PDF on its own
 
 **Open PDF**, at the top of the start screen, takes any PDF and shows it with the markup, measuring and comment tools, the way a PDF reader opens a file. Nothing has to be set up first, and the PDF belongs to no project. A PDF dropped on the start screen opens the same way. With the Windows app installed, a PDF can also be opened straight from File Explorer: see [The Windows app](#the-windows-app).
 
-- **What you draw is kept in MarkZeroPDF, and the file changes only when you save it.** Open the same PDF again, from wherever it is and whatever it is called by then, and what you drew, measured and wrote on it is there. **Save** on the top bar writes your markups and page changes into the PDF file itself, and **Save as** into a new file: see [Pages, saving and printing](#pages-saving-and-printing). A PDF whose content was changed by another program, such as a newer revision saved under the same name, is a different PDF and starts clean.
+- **Keep a copy separate or resume.** Your workspace saves edits separately from the PDF. Matching file content alone never chooses a client. Choose the existing review from Home, or use **Resume** only when the match is the job you want. For another job, open an independent copy. A known desktop path with matching content can reopen its own review. A file that changed elsewhere opens separately. Downloading or opening a copy is not consent to copy over another client’s private review notes.
 - **PDFs without a project**, on the start screen, lists the PDFs opened this way with what each holds, the one opened last first. **Delete** takes a PDF out of MarkZeroPDF together with what was drawn and written on it there. The file on your computer is not touched.
 - **One PDF each.** A PDF opened on its own takes no second file, and comments are not carried into or out of it. For a plan set of several files that comes back submittal after submittal, create a project.
 - **Size.** PDFs of up to about 119 MB open. A PDF protected with a password is refused until the password is removed.
@@ -55,7 +107,7 @@ The assistant can create and rename projects and reviews, update their informati
 
 **Scan with AI** can capture existing reviewer annotations and visually inspect flattened marks. Ask explicitly for new engineering findings when desired. The register distinguishes reviewer markups and new AI findings. Use **Preview pin** in a batch to check its location on the source page. Check visual interpretation, especially on dense sheets, before using a result as engineering evidence.
 
-Each assistant chat has its own approval setting. **Manual** is the default. Direct edits to one record can apply immediately, and batches wait for your decision. Choose **Auto-apply** to save future batches automatically in that chat. You can still ask the assistant to show a proposal before applying it. A proposal already on screen keeps waiting for your answer when you change the setting.
+Each conversation has separate permissions. **Ask before changes** is the default, even for one edit or deletion. **Read only** prevents changes. **Auto-add only** may save eligible new drawings and comments; edits, deletions and sign-off do not become automatic. Always inspect the exact actions, not just the model’s answer. Changing permission to read only blocks an older pending proposal too.
 
 Inside **Assistant**, use **Chat history** to open the conversation sidebar or **New chat** to start another session. Drag the panel divider to resize it, or focus the divider and use the arrow keys. On small screens the divider adjusts the panel height. The message box wraps and grows as you type or dictate. Chat follows new replies as they stream. Scroll up to hold your place. Select the down arrow, **Jump to latest message**, or scroll to the bottom to resume following.
 
@@ -211,11 +263,17 @@ A selected measurement shows what it reads at the start of the settings row. The
 
 **Stamps.** **Upload an image** adds a PNG or JPEG to the stamp library shared by every review in this workspace: a seal, a signature, a company stamp. A PNG with a clear background works best. Tick **Add my name and today's date** to put a second line under a text stamp. Removing a picture from the library leaves the sheets that already carry it alone.
 
-**Undo, redo and visibility.** **Undo** and **Redo** on the top bar, or Ctrl+Z and Ctrl+Y, undo and redo your markup edits on the open sheet, and then the page changes of the PDF. **Delete** on the top bar removes the selected markups. The eye button on the top bar hides or shows markups. **PDF marks** separately hides or shows annotations that were already inside the uploaded PDF.
+**Undo, redo and visibility.** **Undo** and **Redo** on the top bar, or Ctrl+Z and Ctrl+Y, undo and redo your markup edits on the open sheet, and then the page changes of the PDF. **Delete** on the top bar removes the selected markups. The eye button on the top bar hides or shows markups. **PDF marks** separately hides or shows embedded annotations that stay on the underlying page.
+
+**PDFs marked up in other editors.** Open the PDF and use Select, just as for your own work. No import command is needed. Drag or resize a drawing, change its color, double-click text or a sticky note to edit it, or delete it. Undo and redo work as usual. This includes common PDF boxes, ellipses, clouds, lines and arrows, polygons, polylines, pen strokes, highlights, underlines, strikeouts, squiggles, free text and callouts. Stamp artwork can be moved and resized as a picture. Importing into the comment register is a separate, optional operation.
+
+Use **Save as…** for a copy other editors can change. Untouched annotations keep their PDF appearances. The editing view and edited drawings use MarkZeroPDF’s rendering; fonts, line ends, rich text and leader routes can look different. Other apps decide which PDF annotation types they can edit. Locked or read-only marks, replies, special measurements, unsupported annotations and layer-dependent items stay embedded. A scan, print-to-PDF or flattened markup is page content, not an editable annotation. Ask for the original unflattened PDF in that case.
+
+The first open of this version upgrades existing review workspaces. Back up your workspace before upgrading; older versions cannot open the upgraded workspace.
 
 **Zoom and move.** Hold Ctrl and turn the mouse wheel, or pinch on a touchpad, to zoom at the pointer. Drag the bare sheet, or drag with the middle mouse button, to move around. The zoom buttons step between 25% and 500%.
 
-**Download a copy.** **Download a copy…** in the **Save** menu on the top bar downloads a copy of the PDF with every markup written into it as a standard PDF annotation, measurements and pictures included. The markups open, list and move in Bluebeam, Acrobat and browsers. Tick **Include comment pins** to add each pin as a sticky note carrying the comment and its response, and to show the numbered tabs of linked text boxes. Tick **Flatten** to make the marks a permanent part of each page. The original file in the review is never changed.
+**Save a copy.** Use **Current review** to write supported editable PDF annotations. Add comment pins and public responses if intended. Flattening turns annotations into page artwork, which is not selectable as a separate drawing. Standard annotations improve portability, but appearance, editing tools, measurement information and vendor-specific fields can differ. Check critical output in the recipient’s editor before issue.
 
 Markups are part of the review record. Another reviewer's tab, or an agent, sees a new markup within a few seconds. Every markup edit appears in **Activity** with the person or agent who made it.
 
@@ -230,7 +288,7 @@ Markups are part of the review record. Another reviewer's tab, or an agent, sees
 
 Every page change can be undone with **Undo** on the top bar or Ctrl+Z, and it changes the PDF kept in MarkZeroPDF. The file on your computer changes when you save.
 
-**Save and Save as.** **Save** on the top bar, or Ctrl+S, writes the markups into the PDF file as standard PDF annotations, the way a PDF editor saves, together with any page changes. The first time, the browser asks whether MarkZeroPDF may change the file. A PDF that has no file to go back to, such as one uploaded into a project, asks where to save it, and later saves go there. **Save as…** in the menu beside Save, or Ctrl+Shift+S, saves the PDF as a new file that you name, and from then on Save writes to that file. When another program has changed the file since it was opened, Save asks whether to replace it, save it as a new file or leave it. The markups stay editable in Bluebeam, Acrobat and browsers, and opening the saved file in MarkZeroPDF again opens the same record.
+**Save and Save as.** Use Save (Ctrl+S) to write an editable PDF or Save as to choose a different destination. Apply form drafts first. Local workspace storage, a browser download and a confirmed save are different states; use the save status to check the last confirmed revision. A browser may not report whether you kept a download. Inspect the resulting file before replacing an original.
 
 **Print.** **Print** on the top bar, or Ctrl+P, opens the Print dialog. On the left it shows each sheet as it will print, with a dashed line where the printer's reach ends, the paper size and the scale, and arrows to go from sheet to sheet. On the right:
 
@@ -420,20 +478,26 @@ on the device.
 - **Updates.** See [Updates](#updates). Nothing installs without you confirming it in Android's own dialog.
 - **Your records** are in the app's private storage. They are not backed up to the cloud and are removed when the app
   is uninstalled: to keep a review, save its PDF and export its register first.
-- **What differs from a computer.** Outside agents (MCP, the command line, REST) are for a computer: on the phone the
-  service admits only the app itself, through a secret that changes every time the app starts. When Android ends the
-  app in the background, opening it again starts MarkZeroPDF again where you were. Long AI hand-offs run while the app
-  is open.
+- **Connected agents on Android.** A trusted app on this device may use the local address and an explicit scoped key from Connections. Android keeps its owner session separate. A key is not a way to expose the app to other devices. The CLI and MCP bridge run on systems with their own Python environment. The app must stay active; Android can stop a background process. Reopen the app and check the recorded result before retrying a write.
 
 ## Agent quick start
 
-Read `/openapi.json` or run `python qc.py tools` for the machine-readable contract. All operations take JSON objects. `review` is the stable review ID from `catalog`. `id` identifies a source or comment within that review. Each operation below is available with identical arguments as an MCP tool and as HTTP POST `/api/<operation>`.
+**Connect without handing over the owner session.** On desktop, use Connections to enable protected access with a workspace passphrase. Existing unkeyed integrations will need credentials. Create a named, expiring connection for one review. **Read only** can inspect; **Suggest changes** sends proposals without writing directly; **Review & mark up** can write comments and drawings; **Edit documents** also changes pages, forms and OCR. **Whole workspace** is broader, including future reviews and libraries. Enable downloads only when necessary. Transfer the key privately and revoke it when done. A connected agent cannot grant itself access or approve its own inbox request.
+
+For native clients, use the operation list returned for the connection. The API, CLI and MCP bridge use the same service contracts and permissions. Pass stable review, document and record IDs, not pin labels or positions in the sidebar. Read revision tokens and versions before writing. The host owns file pickers, credentials, printing and final review decisions.
+
+- Read the workspace with `document_state`, `review_items`, `source_read`, `source_find` and `pdf_annotations`. Use `agent_focus` for visible navigation. The reviewer can pause following without stopping the underlying work.
+- Prepare eligible edits with `agent_preview`. Use the returned `expected` and the same request ID and steps for `agent_propose` (owner decides in the inbox) or, when allowed, `agent_apply`. Inspect `agent_receipt` before retrying. An eligible `agent_undo` needs the matching revision and permission. Do not automatically retry a conflict with a new token.
+- Other operations include `pdf_bookmarks`, `pdf_bookmark`, `pdf_form_fields`, `pdf_form_fill`, `pdf_ocr`, `pdf_rotate`, `pdf_compress`, `redaction_preview`, `pdf_redact`, `revision_match`, `revision_compare`, `toolset_list`, `toolset_apply`, `review_assign`, `takeoff_summary`, `review_status`, `review_submit` and `delivery_manifest`. Operations and downloads depend on the grant.
+
+
+Read `/openapi.json` or run `python qc.py tools` for the machine-readable contract. All operations take JSON objects. `review` is the stable review ID from `catalog`. `id` identifies a source or comment within that review. Authorized native operations share their arguments between MCP and HTTP POST `/api/<operation>`.
 
 | Operation | Purpose |
 |---|---|
 | catalog, project_create, review_create | Discover IDs and create workspaces. |
 | project_delete, review_delete | Delete a project with every review in it, or one review, for good. An empty one is deleted directly. One that holds records is refused with their counts unless `contents` is true, which deletes its sources, comments, markups, hand-off chats and history. Refused while a hand-off in it is being worked on. The files are deleted once no review and no stamp uses them. |
-| pdf_open | Open a PDF on its own, without a project, from its `name` and base64 `content`. Returns the `review` that holds it and its `source`: draw, measure and comment on it with that review ID, like on any review. The same PDF opened again returns the same review with what was drawn on it, under its new file name if the file was renamed and the review was not given a name of its own. It holds that one PDF and takes no further sources. Remove it with `review_delete`. |
+| pdf_open | Open a standalone PDF from a name and base64 content. A fresh copy is the default. To resume explicitly, pass the matching review ID as `resume` instead of a new `id`. A known desktop file path and matching bytes can identify its existing review. A mismatch is not silently rebound. |
 | sources_list, source_get, source_add | Register original file bytes, read revision hashes and page dimensions. |
 | source_remove | Take a source out of a review. A source with comments on it is refused until they are moved or deleted. A source with markups is refused unless `markups` is true, which deletes them and its sheet scales with it. The file is deleted once no review and no stamp uses it. |
 | pdf_import, comments_import | Preview and commit native PDF markups or prepared comment JSON. |

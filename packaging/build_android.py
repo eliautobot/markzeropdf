@@ -101,7 +101,7 @@ def keystore():
 
 def wheels(abi, env):
     folder = CACHE / "wheels" / abi
-    wanted = [f"pymupdf-{PINS['PYMUPDF_VERSION']}-", f"jiter-{PINS['JITER_VERSION']}-", f"pydantic_core-{PINS['PYDANTIC_CORE_VERSION']}-"]
+    wanted = [f"pymupdf-{PINS['PYMUPDF_VERSION']}-1ocr-", f"jiter-{PINS['JITER_VERSION']}-", f"pydantic_core-{PINS['PYDANTIC_CORE_VERSION']}-"]
     have = [p.name for p in folder.glob("*.whl")] if folder.is_dir() else []
     if all(any(n.startswith(w) for n in have) for w in wanted):
         say(f"2. Wheels for {abi}: in the cache ({folder})")

@@ -10,8 +10,12 @@
              cancelDrawing() -> drop a stroke the first finger began when a second finger arrives}
    pinchZoom(start, a0, b0, a1, b1) is the arithmetic of a pinch, exported for the tests. */
 export const LONG_PRESS_MS = 550, SLOP = 8;
-// A phone, upright or turned: the layout of touch.css and the module order of modules.js (PHONE) take over.
-export const PHONE_QUERY = '(max-width:760px) and (pointer:coarse), (max-height:500px) and (pointer:coarse)';
+// No-hover WebViews may have a touch screen but report no primary pointer.
+// Use input capabilities, not device names; keep the CSS conditions in sync.
+export const TOUCH_QUERY = '(pointer:coarse), (hover:none)';
+const compactHeight = '(max-height:500px) and (pointer:coarse), (max-height:500px) and (hover:none)';
+export const PHONE_QUERY = '(max-width:760px) and (pointer:coarse), (max-width:760px) and (hover:none), ' + compactHeight;
+export const COMPACT_QUERY = '(max-width:760px), ' + compactHeight;
 
 const distance = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 const middle = (a, b) => [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2];
@@ -51,7 +55,7 @@ export function sheetTouch(area, host) {
     if (fingers.size > 2) { e.preventDefault(); e.stopPropagation(); return; }
     if (host.drawing()) return;                      // a markup tool takes the finger
     // A handle or a selected markup moves with the finger; a control is pressed; anything else moves the sheet.
-    const onControl = host.takes?.(e) || e.target.closest?.('button,textarea,input,select,a,.pin,.markup-editor');
+    const onControl = host.takes?.(e) || e.target.closest?.('button,textarea,input,select,a,.pin,.markup-editor,.textLayer,.studio-fields,.redaction-preview,.signature-placing');
     if (!onControl) pan = {id: e.pointerId, x: e.clientX, y: e.clientY, left: area.scrollLeft, top: area.scrollTop, moved: false, track: [[e.timeStamp, e.clientX, e.clientY]]};
     // A finger that stays still for a moment is a long press: what a right-click does there, unless the browser said so already.
     const target = e.target, at = point(e);
@@ -146,11 +150,11 @@ export function phoneChrome({markupTool} = {}) {
   menu.setAttribute('aria-controls', 'header-actions'); menu.innerHTML = '<span aria-hidden="true">☰</span>';
   // On a phone the header keeps the Assistant and ☰; the other buttons move into the menu, and back on a larger screen.
   const panel = document.createElement('div');
-  panel.id = 'header-actions'; panel.className = 'header-actions phone-only'; panel.setAttribute('role', 'menu');
+  panel.id = 'header-actions'; panel.className = 'header-actions phone-only'; panel.setAttribute('role', 'group'); panel.setAttribute('aria-label','Workspace actions');
   header.append(panel);
   const own = [...topright.children];
   function place() {
-    if (phone.matches) {
+    if (phone.matches || body.classList.contains('studio')) {
       for (const el of own) if (el.id !== 'assistant-toggle') panel.append(el);
       topright.append(menu);
     } else {
@@ -169,16 +173,55 @@ export function phoneChrome({markupTool} = {}) {
 
   const DRAWERS = ['menu-open', 'tools-open', 'header-open'];
   function set(name, on) {
+    if (name==='tools-open' && !document.querySelector('#workspace.sheet-mode .dock-top:not(.vacant)')) return;
     for (const other of DRAWERS) body.classList.toggle(other, other === name && on);
     for (const b of bar.querySelectorAll('[data-drawer]')) b.setAttribute('aria-expanded', String(body.classList.contains(b.dataset.drawer)));
     menu.setAttribute('aria-expanded', String(body.classList.contains('header-open')));
     document.querySelector('.mobile-menu')?.setAttribute('aria-expanded', String(body.classList.contains('menu-open')));
   }
   bar.addEventListener('click', e => { const b = e.target.closest('[data-drawer]'); if (b) set(b.dataset.drawer, !body.classList.contains(b.dataset.drawer)); });
-  menu.addEventListener('click', () => set('header-open', !body.classList.contains('header-open')));
+  function commands(){
+    return [...panel.querySelectorAll('button:not(:disabled), a[href]')].filter(b=>b.getClientRects().length);
+  }
+  menu.addEventListener('click', e=>{
+    const open=!body.classList.contains('header-open');
+    set('header-open',open);
+    if(open){
+      panel.scrollTop=0;
+      if(!e.detail)commands()[0]?.focus({preventScroll:true});
+    }
+  });
+  panel.addEventListener('keydown',e=>{
+    if(!['ArrowDown','ArrowUp','Home','End'].includes(e.key)||e.altKey||e.metaKey||e.ctrlKey)return;
+    const nodes=commands(),n=nodes.length;
+    if(!n)return;
+    const current=nodes.indexOf(e.target.closest('button, a[href]'));
+    const next=e.key==='Home'?0:e.key==='End'?n-1:(n+current+(e.key==='ArrowUp'?-1:1))%n;
+    e.preventDefault();e.stopPropagation();
+    nodes[next].focus();nodes[next].scrollIntoView({block:'nearest',inline:'nearest'});
+  });
+  header.addEventListener('focusout',e=>{
+    if(!body.classList.contains('header-open')||!e.relatedTarget)return;
+    if(e.relatedTarget!==menu&&!panel.contains(e.relatedTarget))set('',false);
+  });
+  document.addEventListener('pointerdown',e=>{if(body.classList.contains('header-open')&&!menu.contains(e.target)&&!panel.contains(e.target))set('',false)});
+  document.addEventListener('keydown',e=>{
+    if(e.key==='Escape' && DRAWERS.some(cls=>body.classList.contains(cls))){const was=body.classList.contains('header-open');set('',false);if(was)menu.focus();}
+  });
+  const workspace=document.getElementById('workspace');
+  const updateTools=()=>{
+    const available=workspace.classList.contains('sheet-mode')&&workspace.classList.contains('has-top');
+    bar.querySelector('[data-drawer="tools-open"]').hidden=!available;
+    if(!available&&body.classList.contains('tools-open'))set('',false);
+  };
+  new MutationObserver(updateTools).observe(workspace,{attributes:true,attributeFilter:['class']});
+  updateTools();
   scrim.addEventListener('click', () => set('', false));
   // A choice in the header menu, a markup tool in the Tools sheet: the drawer has done its job.
-  panel.addEventListener('click', e => { if (e.target.closest('button')) set('', false); });
+  panel.addEventListener('click', e => {
+    if (e.target.closest('button, a[href]')) set('', false);
+    if (e.target.closest('[data-update-hide]')) menu.focus({preventScroll:true});
+  });
   document.querySelector('.dock-top')?.addEventListener('click', e => {
     if (phone.matches && e.target.closest('[data-tool]:not([data-tool=stamp]):not([data-tool=image]), [data-act=box]')) setTimeout(() => set('', false), 60);
   });
@@ -188,7 +231,7 @@ export function phoneChrome({markupTool} = {}) {
   place();
   const name = bar.querySelector('[data-tool-name]');
   const showTool = () => { const t = markupTool?.() || ''; name.textContent = t ? t : ''; };
-  setInterval(() => { if (phone.matches) showTool(); }, 700);
+  document.addEventListener('markzero-tool',showTool);
   // The sheet fills what is left of the screen under the header and the tools above it.
   const fit = () => {
     const stage = document.getElementById('stage');

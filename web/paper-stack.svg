@@ -1,0 +1,39 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 320" fill="none">
+ <defs>
+  <linearGradient id="surface" x1="0" x2=".7" y1=".3" y2="1"><stop stop-color="white"/><stop offset="1" stop-color="#e7eef8"/></linearGradient>
+  <linearGradient id="cover" x1=".3" y1=".1" x2=".8" y2=".9"><stop stop-color="#313e60"/><stop offset="1" stop-color="#16243c"/></linearGradient>
+  <linearGradient id="ink"><stop stop-color="#ff7967"/><stop offset=".6" stop-color="#f03438"/><stop offset="1" stop-color="#b72239"/></linearGradient>
+  <linearGradient id="pen"><stop stop-color="#3d4c65"/><stop offset=".3" stop-color="#7486a3"/><stop offset=".65" stop-color="#243149"/><stop offset="1" stop-color="#0b1324"/></linearGradient>
+  <pattern id="grid" width="12" height="12" patternUnits="userSpaceOnUse"><path d="M12 0H0v12" stroke="#537093" stroke-width=".5" opacity=".3"/></pattern>
+  <filter id="shadow" x="-.6" y="-.6" width="2.2" height="2.4"><feDropShadow dx="2" dy="10" stdDeviation="10" flood-color="#001534" flood-opacity=".24"/></filter>
+ </defs>
+ <g transform="matrix(.965 .234 -.6 .68 199 44)" filter="url(#shadow)">
+  <rect x="-12" y="32" width="245" height="278" rx="12" fill="url(#cover)"/>
+  <rect x="-7" y="26" width="242" height="276" rx="8" fill="#cad5e5"/>
+  <rect x="-4" y="19" width="242" height="276" rx="8" fill="white" stroke="#c0cfe1" stroke-width="1.5"/>
+  <rect y="11" width="242" height="276" rx="8" fill="url(#ink)"/>
+ </g>
+ <g transform="matrix(1 .14 -.48 .754 191 20)" filter="url(#shadow)">
+  <rect width="244" height="282" rx="9" fill="url(#surface)" stroke="#cdd9e9"/>
+  <path d="M22 24h101M22 34h60" stroke="#344865" stroke-width="6"/>
+  <path d="M22 37h69m100-13h31m-31 11h31" stroke="#9bb0c8" stroke-width="3"/>
+  <rect x="20" y="52" width="204" height="192" fill="url(#grid)" stroke="#b5c4d9"/>
+  <g stroke="#3f5979" stroke-linejoin="round">
+   <path stroke-width="3" d="M44 72h78v35h78v116H44zM44 144h50m22 0h32m-4-37v37m-50 0v-36H44m106 115v-46h50"/>
+   <path d="M61 90h22v15H61zm39 55q0-17 17-17v17m37 33q0-16 16-16v16M55 212h38v-19H55zm12-26v-18h34v18zm98-65h22v33h-22zM32 72v151m11 11h158M44 64h78"/>
+  </g>
+  <path d="M22 261h88m78 0h36" stroke="#758fa8" stroke-width="3"/>
+  <g transform="rotate(10 154 154)">
+   <path d="M192 121c-23-20-67-7-75 20-12 38 53 54 75 21 13-18 3-41-25-42" stroke="#ef4040" stroke-linecap="round" stroke-width="4"/>
+   <path d="m184 126 22-40h26" stroke="#ef4040" stroke-width="2.5"/>
+   <rect x="207" y="72" width="48" height="25" rx="6" fill="#ff5349"/>
+   <path d="m217 83h26m-26 5h16" stroke="white" stroke-width="2"/>
+  </g>
+ </g>
+ <g transform="translate(286 201) rotate(52)" filter="url(#shadow)">
+  <path d="M0 0-7-26H7Z" fill="#ccd4df"/><path d="m0 0-2-9h4Z" fill="#202d45"/>
+  <rect x="-8" y="-183" width="16" height="161" rx="8" fill="url(#pen)"/>
+  <path d="M-8-33H8v5H-8zm0-119H8v3H-8z" fill="#f45c56"/>
+  <rect x="-10" y="-174" width="4" height="45" rx="2" fill="#aab9d1"/>
+ </g>
+</svg>

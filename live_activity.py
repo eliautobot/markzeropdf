@@ -10,13 +10,20 @@ import uuid
 import store
 
 FOCUS = "agent_focus"
-SPEC = ("Show the reviewer your current page, pin, comment or draft field. Call before composing or working between tool calls, update when the target or actual draft changes, and finish or cancel when done. This only changes live presence.",["action"],["review","project","mode","id","doc","page","x","y","field","text"])
+VIEW_PROPERTIES={
+    "surface":{"type":"string","enum":["read","markup","review"],"description":"Document workspace. Use toolbar panels to show detail."},
+    "panel":{"type":"string","enum":["none","pages","outline","search","kit","forms","signature","ocr","redact","compress","rotate","merge","styles","compare","register","takeoff","signoff","output","tabs","file-status"],"description":"Show a workspace panel without submitting it; none closes panels."},
+    "markup_id":{"type":"string","description":"Select an existing markup on the specified page."},
+    "find":{"type":"string","maxLength":180,"description":"Search the current PDF, showing matches in the search panel."},
+    "zoom":{"type":"number","minimum":0.25,"maximum":5,"description":"Fit-width multiple. 1 fits available width."}
+}
+SPEC = ("Show the reviewer your current page, pin, comment or draft field. When following is enabled use action=view and a review, doc and page to navigate, zoom, select a markup or show a Studio panel. No edit, export or signature occurs. Call before composing or working between tool calls, update when the target or actual draft changes, and finish or cancel when done. This only changes live presence.",["action"],["review","project","mode","id","doc","page","x","y","field","text",*VIEW_PROPERTIES])
 COMMENT_OPS={"comment_create","comment_update","comment_renumber","comment_delete","comment_get","work_claim","work_ask","work_release","chat_post","chat_delete","chat_list","handoff_context","chat_wait"}
 MARKUP_OPS={"markups_list","markup_get","markup_create","markup_update","markup_delete","markup_batch","markup_order","scale_get","scale_set","measurements_list"}
 BULK={"pdf_import","comments_import","carry_forward"}
 QUIET={"work_heartbeat"}
 FIELDS={"text","title","response","notes","status","owner","ai","pin","delete","chat","markup"}
-SAFE_KEYS={"project","review","doc","comment","field","text","mode","page","x","y"}
+SAFE_KEYS={"project","review","doc","comment","field","text","mode","page","x","y",*VIEW_PROPERTIES}
 records=ContextVar("activity_imports",default=None)
 
 
@@ -29,13 +36,14 @@ class Feed:
         self.closed={}
         self.latest={}
 
-    def publish(self,who,op,phase,target):
+    def publish(self,who,op,phase,target,*,passive=False):
         with self.lock:
             if who["origin"]=="Assistant" and who["agent"] in self.closed:
                 return self.closed[who["agent"]]
             self.seq+=1
             event=dict(seq=self.seq,at=int(time.time()*1000),agent=who["agent"],label=who["label"],origin=who["origin"],
                        op=op,phase=phase,target=clean(target))
+            if passive:event["passive"]=True
             self.items.append(event)
             self.latest.pop(who["agent"],None)
             self.latest[who["agent"]]=event
@@ -89,6 +97,7 @@ def clean(data):
         v=data.get(k)
         if isinstance(v,str) and v:
             result[k]=v[:1600 if k=="text" else 180]
+        elif k=="zoom" and type(v) in (int,float) and .25<=v<=5:result[k]=v
         elif k=="page" and type(v) is int and v>0:result[k]=v
         elif k in ("x","y") and type(v) in (int,float) and math.isfinite(v) and 0<=v<=1:result[k]=v
     return result
@@ -122,7 +131,8 @@ def markup_place(review,op,p,r):
     if op=="markup_batch":
         # A group of changes is followed at its first one.
         actions=p.get("actions") if isinstance(p.get("actions"),list) else []
-        first=actions[0] if actions else None
+        try:first=markups.batch_actions(actions)[0] if actions else None
+        except store.Problem:return {"field":"markup","text":"Markups"}
         verb,detail=next(iter(first.items())) if isinstance(first,dict) and len(first)==1 else (None,None)
         if verb not in ("create","update","delete") or not isinstance(detail,dict):return {"field":"markup","text":"Markups"}
         results=r.get("results")
@@ -184,7 +194,9 @@ def target(op,p,result=None):
                 fields.update(page=None,x=None,y=None)
             fields.update({k:v for k,v in p.items() if k in ("doc","page","x","y")})
         t.update(from_row(fields));t["comment"]=fields.get("id") or cid
-        if op==FOCUS:t.update(field=p.get("field"),text=p.get("text"),mode=p.get("mode"))
+        if op==FOCUS:
+            t.update(field=p.get("field"),text=p.get("text"),mode=p.get("mode"))
+            t.update({k:p[k] for k in VIEW_PROPERTIES if k in p})
         elif op.startswith("chat_") or op=="work_ask":t.update(field="chat",text=p.get("message"))
         elif op=="comment_renumber":
             requested=r.get("id") or p.get("new_id")
@@ -198,6 +210,8 @@ def target(op,p,result=None):
             t.update(field=field,text=str(fields.get(field,"")))
     elif op in {"source_read","source_get","source_native","pdf_import","scan_pdf","source_add","file_open","source_find"}:
         t.update(doc=p.get("id") or r.get("id"),page=p.get("page") or p.get("first") or (1 if op=="source_read" else None))
+    elif op in {"pdf_rotate","pdf_bookmark","pdf_ocr","pdf_compress","pdf_thumbnail","pdf_form_fields","pdf_form_fill","redaction_preview","revision_compare","revision_match","pdf_annotations","pdf_bookmarks"}:
+        t.update(doc=p.get("id"),mode="sheet",page=p.get("page"))
     elif op=="markup_export":t.update(doc=p.get("doc"),mode="sheet")
     elif op.startswith("pages_") or op in {"pdf_save","pdf_saved"}:
         chosen=p.get("pages") if isinstance(p.get("pages"),list) else []
@@ -247,8 +261,28 @@ def capture_import(review,cid,comment):
         buffer.append(clean(dict(from_row(comment),review=review,comment=cid,field="text",text=comment.get("text"))))
 
 
+def validate_view(p):
+    for key in ("surface","panel"):
+        if key in p and p[key] not in VIEW_PROPERTIES[key]["enum"]:raise store.Problem("Unknown workspace "+key+".")
+    if "find" in p:
+        store.string(p["find"],"search phrase",True,180)
+        if p.get("panel","search")!="search":raise store.Problem("Use the search panel with find.")
+    if "zoom" in p and (type(p["zoom"]) not in (float,int) or not .25<=p["zoom"]<=5):raise store.Problem("Choose a zoom between 0.25 and 5.")
+    if "markup_id" in p:
+        if not all(p.get(k) for k in ("review","doc","page")):raise store.Problem("Choose the drawing and page of the markup.")
+        with store.connection() as db:
+            if not db.execute("SELECT 1 FROM markups WHERE review=? AND id=? AND doc=? AND page=?",
+                (p["review"],store.key(p["markup_id"]),p["doc"],p["page"])).fetchone():
+                raise store.Problem("That markup is no longer on this page.",404)
+    if any(k in p for k in VIEW_PROPERTIES) and p.get("mode","sheet")!="sheet":
+        raise store.Problem("Choose sheet mode to navigate a PDF.")
+
+
 def focus(who,p):
     action=p["action"]
+    if any(k in p for k in VIEW_PROPERTIES):
+        if not all(k in p for k in ("review","doc","page")):raise store.Problem("Provide a review, document and page to show a PDF workspace.")
+        validate_view(p)
     if action not in ("view","draft","finish","cancel"):raise store.Problem("Unknown live focus action.")
     with store.connection() as db:
         if "review" in p:store.require_review(db,p["review"])
@@ -279,21 +313,23 @@ def observe(who,op,p,execute,staged=False):
     if op in QUIET or (op in {"review_sync","events_list","chat_list"} and "after" in p):return execute()
     lookup=context_lookup(op,p)
     t=feed.last_target(who,p.get("review"),120000) if lookup else target(op,p)
-    feed.publish(who,op,"working",t)
+    feed.publish(who,op,"working",t,passive=lookup)
     bulk=deque(maxlen=feed.items.maxlen) if op in BULK else None
     cookie=records.set(bulk)
     try:
         result=execute()
     except BaseException:
-        feed.publish(who,op,"failed",t)
+        feed.publish(who,op,"failed",t,passive=lookup)
         raise
     finally:records.reset(cookie)
     preview=op in BULK and p.get("dry_run",True)
-    phase="preview" if preview or staged else "saved" if op in store.WRITES else "viewed"
+    phase="pending" if op=="agent_propose" and result.get("state")=="pending" else "preview" if preview or staged or op=="agent_preview" and result.get("state")=="preview" else (
+        "viewed" if op in {"agent_preview","agent_receipt"} or op in {"agent_apply","agent_undo"} and result.get("replayed")
+        else "saved" if op in store.WRITES else "viewed")
     if bulk:
         for item in bulk:feed.publish(who,op,phase,item)
     else:
         if op=="comment_renumber" and t.get("comment"):p=dict(p,id=t["comment"])
-        feed.publish(who,op,phase,t if lookup else target(op,p,result))
+        feed.publish(who,op,phase,t if lookup else target(op,p,result),passive=lookup)
     return result
 

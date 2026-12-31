@@ -28,7 +28,7 @@ ADDONS = [("anthropic", "anthropic", "Claude models"), ("websockets", "websocket
 # The same add-ons by their package name, for tools that bundle the program with its packages.
 OPTIONAL = {package.lower() for _, package, _ in ADDONS}
 # The license and the third-party notices travel with every copy, as those licenses require.
-PROGRAM = ("*.py", "requirements.txt", "README.md", "GUIDE.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "Start MarkZeroPDF.cmd")
+PROGRAM = ("*.py", "requirements.txt", "README.md", "GUIDE.md", "CHANGELOG.md", "SECURITY.md", "LICENSE", "THIRD_PARTY_NOTICES.md", "Start MarkZeroPDF.cmd")
 EXISTS = "A file with that name already exists. Remove it or choose another name:\n  "
 
 
@@ -103,7 +103,11 @@ def _members():
     web = sorted(p for p in store.ASSETS.rglob("*") if p.is_file())
     if not any(p.name == "qc.py" for p in files) or not (store.ASSETS / "index.html").is_file():
         raise Problem("This MarkZeroPDF folder is incomplete, so a copy cannot be made from it.")
+    # Only ship program illustrations. Never traverse a user's documents.
+    images=[home / "docs" / "images" / (name + ".png") for name in ("home","sheet","register","assistant")]
     return ([(p, "MarkZeroPDF/" + p.name) for p in files] +
+            [(p, "MarkZeroPDF/docs/images/" + p.name) for p in images
+             if p.is_file() and p.resolve()==home.resolve() / "docs" / "images" / p.name] +
             [(p, "MarkZeroPDF/web/" + p.relative_to(store.ASSETS).as_posix()) for p in web])
 
 

@@ -639,6 +639,8 @@ def _turn(sdk, client, request, forced, deadline, on_text, own_key):
                 raise Problem(UNREADABLE, 502) from None
             continue
         unreadable = 0
+        import agent_usage
+        agent_usage.record(message.get("usage"))
         reason = message.get("stop_reason")
         if reason == "refusal":
             return _declined(message), []  # a declined turn is not replayed, and none of its tool requests is run

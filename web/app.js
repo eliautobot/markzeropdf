@@ -1,4 +1,5 @@
 import {getDocument,GlobalWorkerOptions,AnnotationMode} from './vendor/pdf.min.mjs';
+import {studioUI} from './studio.js';
 import {portfolioUI,PDFS,fileBase64} from './portfolio.js';
 import {browserAgent} from './browser-agent.js';
 import {liveActivity} from './live-activity.js';
@@ -8,6 +9,7 @@ import {SheetCards} from './sheet-cards.js';
 import {markupTools} from './markups.js';
 import {moduleDock} from './modules.js';
 import {pagesPanel,PAGES_MIME} from './pages-panel.js';
+import {inboxUI} from './agent-inbox.js';
 import {docTools} from './doc-tools.js';
 import {pdfSaver} from './save-pdf.js';
 import {printDialog} from './print-dialog.js';
@@ -36,13 +38,13 @@ function disposition(r){
  return states[r.status]
 }
 const modes={sheet:'Sheet review',misc:'Miscellaneous',register:'Register',inbox:'AI inbox',activity:'Activity'};
-const st={catalog:{projects:[],reviews:[]},project:'',review:'',docs:[],rows:[],mode:'sheet',doc:'',page:1,id:'',scope:'*',status:'*',ai:false,q:'',tab:'review',compact:false,dock:false,xy:null,zoom:1,marks:true,adding:false};
+const st={get revision(){return eventsAfter},catalog:{projects:[],reviews:[]},project:'',review:'',docs:[],rows:[],mode:'sheet',doc:'',page:1,id:'',scope:'*',status:'*',ai:false,q:'',tab:'review',compact:false,dock:false,xy:null,zoom:1,marks:true,adding:false};
 // A PDF opened on its own is a review that belongs to no project. This screen keeps "no project" as ''.
 const readCatalog=async()=>{const c=await api('catalog');for(const r of c.reviews)r.project=r.project||'';return c};
 // What the start screen shows for a project and a review: that project, or the PDFs that were opened on their own.
 const homeKey=(project=st.project,review=st.review)=>project||(st.catalog.reviews.some(r=>r.id===review&&!r.project)?PDFS:'');
 let fileLimit=0;        // the largest file the service takes, in bytes; it says so when the screen starts
-let ownStart=false;     // this window was opened to show one PDF, so it starts there whatever the agents were doing
+
 const drafts=new Map(), pdfs=new Map();let renderSeq=0,loadSeq=0,historySeq=0,actor='',timer,eventsAfter=0;
 const deletedDrafts=new Map();
 const pref=(k,v)=>v===undefined?localStorage.getItem('markzeropdf.'+k):localStorage.setItem('markzeropdf.'+k,v);
@@ -57,27 +59,28 @@ function cancelPinMode(){
 }
 // The tool modules: where each group of controls is docked or floats. Their contents are filled in by render().
 const modules=moduleDock({api,pref,flash});
+let studio=null;
 let tools=null;         // the general tools along the top: undo, redo, delete, show markups, save and print
 const markupLayer=markupTools({api,esc,flash,modal,closeModal:()=>$('modal').close(),actor:()=>controller?.name||actor,
- showMeasure:on=>modules.show('measure',on),toolsOpen:id=>modules.open(id),
+ showMeasure:on=>studio?studio.measure(on):modules.show('measure',on),toolsOpen:id=>modules.open(id),
  comments:()=>st.rows.filter(r=>r.doc===st.doc&&r.page===st.page),currentComment:()=>st.id,cancelPin:cancelPinMode,
- pinning:()=>st.adding,changed:()=>assistant?.update(),comment:id=>st.rows.find(r=>r.id===id),
+ pinning:()=>st.adding,changed:()=>{assistant?.update();studio?.selection()},comment:id=>st.rows.find(r=>r.id===id),
  pinButton:(r,style,cls)=>pinFace(r,style,cls+(st.id===r.id?' sel':'')),docLabel:id=>doc(id)?.label||id,open:showMarkup,
- toolsChanged:()=>tools?.refresh(),undoRedo:redo=>tools?.step(redo),pastePages});
+ toolsChanged:()=>{tools?.refresh();studio?.refreshStatus()},undoRedo:redo=>tools?.step(redo),pastePages});
 // The Pages module: a thumbnail of every page of the open PDF, to go to, reorder, copy, insert, extract and delete pages.
 const pagesUI=pagesPanel({api,esc,flash,modal,closeModal:()=>$('modal').close(),pdf:(rev,id)=>getPdf(rev,id),marks:()=>st.marks,
  go:p=>{if(st.mode!=='sheet'||p!==st.page)pageChange(st.doc,p)},changed:pagesChanged,historyChanged:()=>tools?.refresh(),
  undoRedo:redo=>tools?.step(redo),open:()=>modules.open('pages'),fileLimit:()=>fileLimit,toBase64:fileBase64});
 modules.body('pages').append(pagesUI.element);
-const saver=pdfSaver({api,esc,flash,modal,closeModal:()=>$('modal').close(),current:currentPdf,saved:pdfSaved,busy:on=>tools?.busy(on)});
+const saver=pdfSaver({api,esc,flash,modal,closeModal:()=>$('modal').close(),current:()=>studio&&!studio.requireApplied()?null:currentPdf(),saved:pdfSaved,busy:on=>tools?.busy(on)});
 tools=docTools({markups:markupLayer,pages:pagesUI,saver,print:()=>printer.open(),current:currentPdf,flash,modalOpen:()=>!!document.querySelector('dialog[open]')});
 // Print: the printers of this computer, a preview of each sheet and the layout on the paper. Ctrl+P opens it.
-const printer=printDialog({api,esc,flash,current:currentPdf,view:shownPart});
+const printer=printDialog({api,esc,flash,current:()=>studio&&!studio.requireApplied()?null:currentPdf(),view:shownPart});
 function currentPdf(){
  // The PDF on screen, for the general tools and the Pages module. None while the start screen or another view is up.
  if(document.body.classList.contains('home-open')||!st.review||st.mode!=='sheet')return null;
  const d=doc(st.doc);if(!d?.pages.length)return null;
- return {review:st.review,doc:d.id,name:d.name,label:d.label||d.name,path:d.path||'',sha:d.sha256,pages:d.pages,page:st.page}
+ return {review:st.review,doc:d.id,name:d.name,label:d.label||d.name,path:d.path||'',sha:d.sha256,pages:d.pages,page:st.page,saved:!!d.saved,lastSave:d.lastSave,signed:!!d.signed}
 }
 function forgetPdf(rev,id){
  // The file of this PDF changed. The copy PDF.js holds is let go, and drawing still under way for it is dropped.
@@ -97,6 +100,7 @@ async function pdfSaved(result,asNew){
  const d=doc(result.id);
  if(d){if(result.name)d.name=result.name;if(result.label)d.label=result.label;if('path'in result)d.path=result.path||''}
  if(asNew){st.catalog=await readCatalog();render()}
+ studio?.checkSaved()
 }
 function pastePages(data){
  // A PDF file copied in Windows, or pages copied in the Pages module, pasted on the sheet: they go in after this sheet.
@@ -175,8 +179,10 @@ function reconcileCommentState(review,rows){
 }
 function sheetPage(){
  const key=JSON.stringify([st.review,st.doc,st.page]);
- const rows=inView(), first=rows.find(r=>r.id===st.id)||rows[0];
- return sheetCards.page(key,first?.id,pref('compact')==='1');
+ // A page change is not an issue selection. Restore only cards the reviewer
+ // deliberately opened. The expert dock retains its first-item workflow.
+ const initial=studio?.mode()==='expert'?inView()[0]?.id:null;
+ return sheetCards.page(key,initial,pref('compact')==='1');
 }
 function focusSheetCard(id){
  const page=sheetPage();
@@ -212,7 +218,7 @@ async function request(op,p,readHeaders){
 }
 function safe(fn){return (...args)=>Promise.resolve().then(()=>fn(...args)).catch(e=>flash(e.message))}
 const list=(items,fn)=>items.map(fn).join('');
-function baseFilter(r){const q=st.q.toLowerCase();return (st.scope==='*'||st.scope===r.scope)&&(!st.ai||r.ai)&&(!q||[r.id,...(formerNumbers.get(r.id)||[]),r.text,r.title,r.owner,r.notes,r.response,r.location,r.reviewer,r.meta?.category].join(' ').toLowerCase().includes(q))}
+function baseFilter(r){const q=st.q.toLowerCase();return (st.scope==='*'||st.scope===r.scope)&&(!st.ai||r.ai)&&(!q||[r.id,...(formerNumbers.get(r.id)||[]),r.text,r.title,r.owner,r.due,r.notes,r.response,r.location,r.reviewer,r.meta?.category].join(' ').toLowerCase().includes(q))}
 function filtered(){return st.rows.filter(r=>baseFilter(r)&&(st.status==='*'||r.status===st.status))}
 function inView(){return filtered().filter(r=>st.mode==='sheet'?r.doc===st.doc&&r.page===st.page:st.mode==='misc'?!r.page:true)}
 function chooseInitial(){
@@ -232,9 +238,10 @@ async function catalog(prefer){
  st.project=initial?initial.project:st.catalog.projects[0]?.id||'';await loadReview(initial?.id||'')
 }
 async function loadReview(id){
- const seq=++loadSeq;++renderSeq;st.review=id;st.placing=null;pref('review',id);
+ const seq=++loadSeq;++renderSeq;st.review=id;agentInbox.count(id,0);st.placing=null;pref('review',id);
  const snapshot=id?await api('review_sync',{review:id}):{docs:[],rows:[],work:[],seq:0};if(seq!==loadSeq)return;
- const {docs,rows,work:activity}=snapshot;eventsAfter=snapshot.seq;
+ agentInbox.count(id,snapshot.requests||0);
+ const {docs,rows,work:activity}=snapshot;eventsAfter=snapshot.seq;st.pinRefs=snapshot.pin_refs||{};
  applyCommentAliases(id,snapshot.aliases,rows);
  reconcileCommentState(id,rows);showDeletedDrafts(id);
  work=new Map(activity.map(w=>[w.id,w]));
@@ -251,7 +258,13 @@ function sidebar(){
  $('queue').innerHTML=rows.map(r=>'<button class="queueitem '+(r.id===st.id?'on':'')+'" data-jump="'+esc(r.id)+'" aria-label="'+esc(r.id+' · '+disposition(r)+' · '+r.text)+'"><i class="signal '+r.status+' '+phase(r)+' lamp"></i><span><span class="id">'+esc(r.id)+(r.ai?' · AI':'')+' · '+esc(disposition(r))+'</span><span class="cut">'+esc(r.title||r.text)+'</span></span></button>').join('')||'<div class="empty">No matches.</div>'
 }
 function getPdf(rev,id){
- const k=rev+'/'+id;if(!pdfs.has(k))pdfs.set(k,getDocument({url:file(id,rev),cMapUrl:'/vendor/cmaps/',cMapPacked:true,standardFontDataUrl:'/vendor/standard_fonts/',wasmUrl:'/vendor/wasm/',iccUrl:'/vendor/iccs/',isEvalSupported:false}).promise.catch(e=>{pdfs.delete(k);throw e}));return pdfs.get(k)
+ const k=rev+'/'+id;
+ // A tab remembers position, not an unlimited number of PDF.js workers.
+ if(pdfs.has(k)){const page=pdfs.get(k);pdfs.delete(k);pdfs.set(k,page);return page}
+ while(pdfs.size>=4){const evict=[...pdfs.keys()].find(key=>key!==st.review+'/'+st.doc);if(!evict)break;
+   const old=pdfs.get(evict);pdfs.delete(evict);old?.then(pdf=>pdf.destroy()).catch(()=>{});
+ }
+ pdfs.set(k,getDocument({url:file(id,rev)+'?background',cMapUrl:'/vendor/cmaps/',cMapPacked:true,standardFontDataUrl:'/vendor/standard_fonts/',wasmUrl:'/vendor/wasm/',iccUrl:'/vendor/iccs/',isEvalSupported:false}).promise.catch(e=>{pdfs.delete(k);throw e}));return pdfs.get(k)
 }
 async function drawPdf(canvas,pdfId,num,width,marks=true,rev=st.review){
  const pdf=await getPdf(rev,pdfId),p=await pdf.getPage(num),unit=p.getViewport({scale:1}),height=width*unit.height/unit.width,ratio=Math.min(devicePixelRatio||1.25,2,(st.zoom>1.5?6500:4600)/Math.max(width,height));
@@ -262,10 +275,10 @@ async function paint(seq,rasterize=true){
  const area=$('scroll'),paper=$('paper');if(!paper||!doc(st.doc)?.pages[st.page-1])return;
  const sz=doc(st.doc).pages[st.page-1],width=Math.max(180,area.clientWidth-(innerWidth<760?12:40))*st.zoom;
  paper.style.width=width+'px';paper.style.height=(width*sz.h/sz.w)+'px';
- sheetCards.schedule();markupLayer.rescale();
+ sheetCards.schedule();markupLayer.rescale();studio?.refreshStatus();
  if(!rasterize)return;
  const c=document.createElement('canvas');c.setAttribute('aria-label',doc(st.doc).label+' page '+st.page);const rev=st.review;
- try{await drawPdf(c,st.doc,st.page,width,st.marks,rev);if(seq!==renderSeq||paper!==$('paper'))return;paper.querySelector('canvas')?.remove();paper.prepend(c);sheetCards.schedule()}catch(e){if(seq===renderSeq)flash('PDF rendering failed. '+e.message)}
+ try{await drawPdf(c,st.doc,st.page,width,st.marks,rev);if(seq!==renderSeq||paper!==$('paper'))return;paper.querySelector('canvas')?.remove();paper.prepend(c);sheetCards.schedule();studio?.afterPaint()}catch(e){if(seq===renderSeq)flash('PDF rendering failed. '+e.message)}
 }
 const ZOOM_MIN=.25,ZOOM_MAX=5,ZOOM_STEPS=[.25,.33,.5,.67,.75,.9,1,1.25,1.5,2,2.5,3,4,5];
 let zoomTimer=0;
@@ -279,7 +292,7 @@ function setZoom(next,anchor){
  st.zoom=next;paint(renderSeq,false);
  const after=paper.getBoundingClientRect();
  area.scrollLeft+=after.left+fx*after.width-ax;area.scrollTop+=after.top+fy*after.height-ay;
- const label=document.querySelector('[data-zoom="0"]');if(label)label.textContent=Math.round(st.zoom*100)+'%';
+ studio?.refreshStatus();const label=document.querySelector('[data-zoom="0"]');if(label)label.textContent=Math.round(st.zoom*100)+'%';
  clearTimeout(zoomTimer);zoomTimer=setTimeout(()=>paint(++renderSeq),140)
 }
 function stepZoom(direction){
@@ -295,7 +308,7 @@ function sheetNavigation(area){
  // Drag the sheet with the middle button, or with the left button when no drawing tool or pin is waiting for a click.
  let pan=null;
  area.addEventListener('pointerdown',e=>{
-  const middle=e.button===1,free=e.button===0&&e.pointerType==='mouse'&&!st.adding&&!markupLayer.active()&&!e.target.closest('button,textarea,input,select,a');
+  const middle=e.button===1,free=e.button===0&&e.pointerType==='mouse'&&!st.adding&&!markupLayer.active()&&!e.target.closest('button,textarea,input,select,a,.textLayer,.studio-fields,.redaction-preview,.signature-placing');
   if(!middle&&!free)return;
   if(middle)e.preventDefault();
   pan={id:e.pointerId,x:e.clientX,y:e.clientY,left:area.scrollLeft,top:area.scrollTop,moved:false}
@@ -323,7 +336,7 @@ function pins(){
  const v=$('pins');if(!v)return;v.innerHTML=inView().filter(r=>r.x!=null&&(pinVisibility()==='all'||r.id===st.id)).map(r=>pinFace(r,'left:'+(r.x*100)+'%;top:'+(r.y*100)+'%',st.id===r.id?'sel':'')).join('')
 }
 // One face for a comment's pin on the sheet and for the tab of a text box linked to that comment.
-function pinFace(r,style,cls=''){return '<button class="pin '+r.status+' '+cls+'" data-jump="'+esc(r.id)+'" style="'+style+'" title="'+esc(r.id+' · '+disposition(r)+' · '+r.text)+'" aria-label="'+esc(r.id+' '+disposition(r))+'"><span class="'+phase(r)+'"><b class="lamp">'+glyph[r.status]+'</b></span> '+esc(r.id.split('-').pop())+'</button>'}
+function pinFace(r,style,cls=''){return '<button class="pin '+r.status+' '+cls+'" data-jump="'+esc(r.id)+'" style="'+style+'" title="'+esc(r.id+' · '+disposition(r)+' · '+r.text)+'" aria-label="'+esc(r.id+' '+disposition(r))+'"><span class="'+phase(r)+'"><b class="lamp">'+glyph[r.status]+'</b></span> '+esc(Object.hasOwn(st.pinRefs||{},r.id)?st.pinRefs[r.id]:r.id)+'</button>'}
 function showMarkup(id,p,markup){
  // Open the sheet a markup is on and select it there.
  if(st.mode!=='sheet'||st.doc!==id||st.page!==p){st.mode='sheet';pageChange(id,p)}
@@ -361,7 +374,7 @@ function pageOptions(d){
  return d.pages.map((_,i)=>option(i+1,'Page '+(i+1)+' · '+(counts.get(i+1)||0)+' comments',st.page)).join('')
 }
 function render(){
- queueMicrotask(()=>liveUI?.repaint());
+ queueMicrotask(()=>{studio?.refresh();liveUI?.repaint()});
  sheetCards.detach();markupLayer.detach();
  ownerOptions();
  assistant?.update();const seq=++renderSeq;sidebar();const rev=st.catalog.reviews.find(r=>r.id===st.review);$('context').textContent=rev?.name||'Workspace';retitle();$('title').textContent=modes[st.mode];$('headtools').innerHTML='';
@@ -375,7 +388,7 @@ function render(){
  if(st.mode==='sheet'){
   if(!onSheet){$('body').innerHTML='<div class="empty">This review has no PDF yet.<button data-addpdf class="primary">＋ Add a PDF</button></div>';return}
   const name=sheetTitle(d);$('title').textContent=name;
-  modules.body('pdf').innerHTML='<div class="toolbar"><select id="docpick" aria-label="Source PDF" title="The PDFs of this review">'+st.docs.filter(s=>s.pages.length).map(s=>option(s.id,s.label,st.doc)).join('')+'</select><button data-marks class="'+(st.marks?'on':'')+'" aria-pressed="'+st.marks+'" title="Show or hide the marks saved inside the PDF file itself">PDF marks</button>'+(rev&&!rev.project?'':'<button data-addpdf title="Add another PDF to this review">＋ Add PDF</button><button data-removepdf title="Remove this PDF from the review">Remove</button>')+'</div>';
+  modules.body('pdf').innerHTML='<div class="toolbar"><select id="docpick" aria-label="Source PDF" title="The PDFs of this review">'+st.docs.filter(s=>s.pages.length).map(s=>option(s.id,s.label,st.doc)).join('')+'</select><button data-marks class="'+(st.marks?'on':'')+'" aria-pressed="'+st.marks+'" title="Show or hide embedded PDF marks that are not editable here">PDF marks</button>'+(rev&&!rev.project?'':'<button data-addpdf title="Add another PDF to this review">＋ Add PDF</button><button data-removepdf title="Remove this PDF from the review">Remove</button>')+'</div>';
   modules.body('sheet').innerHTML='<div class="toolbar"><button data-page="-1" aria-label="Previous page">‹</button><select id="pagepick" aria-label="Choose page">'+pageOptions(d)+'</select><button data-page="1" aria-label="Next page">›</button><button data-zoom="-1" aria-label="Zoom out" title="Zoom out. Ctrl + mouse wheel zooms at the pointer.">−</button><button data-zoom="0" title="Fit page width">'+Math.round(st.zoom*100)+'%</button><button data-zoom="1" aria-label="Zoom in" title="Zoom in. Ctrl + mouse wheel zooms at the pointer. Drag the sheet to move around.">+</button><span class="sheet-name" title="'+esc(name)+'">'+(name===d.label?'':esc(name))+'</span></div>';
   const pinMode=pinVisibility();
   modules.body('comments').innerHTML='<div class="toolbar"><select id="pinmode" aria-label="Pin visibility">'+option('all','All pins',pinMode)+option('selected','Selected pin',pinMode)+'</select><button data-prev title="Previous matching comment across sheets">← Previous comment</button><button data-next title="Next matching comment across sheets">Next comment →</button><button class="primary" data-addpin>'+(st.adding?'Cancel pin':'＋ Add pin')+'</button></div>'+
@@ -446,7 +459,7 @@ function jump(id,reveal=false){
 function draft(r,review=st.review){
  const k=review+'/'+r.id;
  if(!drafts.has(k)){
-  const base={status:r.status,owner:r.owner,ai:r.ai,notes:r.notes,response:r.response};
+  const base={status:r.status,owner:r.owner,due:r.due||"",ai:r.ai,notes:r.notes,response:r.response};
   drafts.set(k,{version:r.version,base,values:{...base},dirty:false});
  }
  return drafts.get(k)
@@ -652,6 +665,7 @@ function makeCard(r,ui){
  const trash='<button data-deletecomment title="'+(r.x!=null?'Delete this pin or comment':'Delete this comment')+'" aria-label="Delete '+esc(r.id)+'"><svg viewBox="0 0 20 20" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 6h12M8 6V4h4v2M6 6l1 10h6l1-10M9 9v5M11 9v5"/></svg></button>';
  const choices=Object.entries(states).filter(([k])=>k!=='needs_input'||v.status===k).map(([k,t])=>option(k,glyph[k]+' '+t,v.status)).join('');
  const editor='<label class="field">Disposition<select data-field="status">'+choices+'</select></label>'+
+  '<label class="field">Due date<input type="date" data-field="due" value="'+esc(v.due||'')+'"></label>'+
   '<label class="field">Assigned to<input data-field="owner" maxlength="250" list="review-owners" placeholder="Name or team" value="'+esc(v.owner)+'"></label>'+
   '<label class="ai"><input type="checkbox" data-field="ai" '+(v.ai?'checked':'')+'> Assign to AI Agent</label>'+
   '<label class="field">Notes<textarea data-field="notes" placeholder="What is pending or needs follow-up?">'+esc(v.notes)+'</textarea></label>'+
@@ -659,7 +673,7 @@ function makeCard(r,ui){
   '<p class="err" role="status" data-editerror></p>';
  const tabs='<div class="cardnav">'+['review','chat','source','history'].map(k=>'<button data-tab="'+k+'" class="'+(ui.tab===k?'on':'')+'">'+(k==='chat'?'AI Agent Chat':k[0].toUpperCase()+k.slice(1))+'</button>').join('')+'</div>';
  const foot=!ui.compact&&ui.tab==='review'?'<div class="cardfoot"><small data-savehint></small><button class="primary" data-save>Save changes</button></div>':'';
- node.innerHTML='<div class="cardbar"><span class="grip">⠿</span><b class="id">'+esc(r.id)+'</b>'+stateTag(r)+'<span class="grow"></span><button data-dock title="Dock or float" aria-label="Dock or float">◧</button><button data-fold title="'+foldLabel+'" aria-label="'+foldLabel+'" aria-expanded="'+!ui.compact+'">'+(ui.compact?'＋':'−')+'</button>'+trash+close+'</div>'+
+ node.innerHTML='<div class="cardbar"><span class="grip">⠿</span><b class="id" title="'+esc(r.id)+'" aria-label="'+esc(r.id)+'">'+esc(r.id.length>12&&Object.hasOwn(st.pinRefs||{},r.id)?st.pinRefs[r.id]:r.id)+'</b>'+stateTag(r)+'<span class="grow"></span><button data-dock title="Dock or float" aria-label="Dock or float">◧</button><button data-fold title="'+foldLabel+'" aria-label="'+foldLabel+'" aria-expanded="'+!ui.compact+'">'+(ui.compact?'＋':'−')+'</button>'+trash+close+'</div>'+
   '<div class="cardbody"><p class="commenttext">'+esc(r.text)+'</p><div class="subtitle">'+esc(r.owner||'Unassigned')+(r.ai?' · AI Agent':'')+(r.reviewer?' · '+esc(r.reviewer):'')+'</div>'+
   (ui.compact?'':tabs+(ui.tab==='review'?editor:ui.tab==='source'?sourceTab(r):ui.tab==='chat'?'<div data-chat></div>':'<div class="history" data-history></div>'))+'</div>'+foot;
  if(ui.tab==='source'&&!ui.compact)showCitations(node,r,review);
@@ -831,7 +845,7 @@ function keepSheet(){
 }
 function filters(){chooseInitial();render()}
 function manageSheetCells(action,button){
- const page=sheetPage(),rows=inView(),card=button.closest('.card'),id=card?.dataset.comment,unfolded=[];
+ const page=sheetPage(),rows=inView(),card=button?.closest('.card'),id=card?.dataset.comment,unfolded=[];
  if('arrange'in action||'free'in action){sheetCards.layout('arrange'in action);return}
  if('expand'in action){
   page.compare=true;
@@ -890,10 +904,11 @@ $('review').onchange=safe(e=>loadReview(e.target.value));$('scope').onchange=e=>
 $('reset').onclick=()=>{st.scope='*';pref('scope.'+st.review,'*');st.status='*';st.ai=false;st.q='';$('query').value='';$('onlyai').checked=false;setScopeList();filters()};
 $('mclose').onclick=()=>$('modal').close();$('setup').onclick=openSetup;
 function theme(dark){document.documentElement.classList.toggle('dark',dark);$('theme').setAttribute('aria-pressed',String(dark))}
-$('theme').onclick=()=>{const dark=!document.documentElement.classList.contains('dark');theme(dark);pref('theme',dark?'dark':'light')};
+function changeTheme(){const dark=!document.documentElement.classList.contains('dark');theme(dark);pref('theme',dark?'dark':'light')}
+$('theme').onclick=changeTheme;
 theme(pref('theme')?pref('theme')==='dark':matchMedia('(prefers-color-scheme: dark)').matches);
 st.compact=pref('compact')==='1';
-window.addEventListener('beforeunload',e=>{if(deletedDrafts.size||markupLayer.unsaved()||[...drafts.values()].some(d=>d.dirty)||[...chatDrafts.values()].some(d=>d.text)){e.preventDefault();e.returnValue=''}});
+window.addEventListener('beforeunload',e=>{if(studio?.hasDrafts()||deletedDrafts.size||markupLayer.unsaved()||[...drafts.values()].some(d=>d.dirty)||[...chatDrafts.values()].some(d=>d.text)){e.preventDefault();e.returnValue=''}});
 let syncNumber=0,appliedSync=0;
 function refreshOpenChats(){
  for(const root of document.querySelectorAll('[data-chat]')){
@@ -908,6 +923,7 @@ async function sync(){
  // A newer request may still be in flight. Only a snapshot already applied can supersede this one.
  if(rev!==st.review||loading!==loadSeq||snapshot.seq<eventsAfter||snapshot.seq===eventsAfter&&n<appliedSync)return;
  appliedSync=n;
+ agentInbox.count(rev,snapshot.requests||0);
  $('connection-status').hidden=true;
  modules.sync(snapshot.layout);
  if(!snapshot.rows){
@@ -918,13 +934,13 @@ async function sync(){
   }
   if(expired)render();refreshOpenChats();return
  }
- const {rows,work:activity,docs}=snapshot;eventsAfter=snapshot.seq;
+ const {rows,work:activity,docs}=snapshot;eventsAfter=snapshot.seq;st.pinRefs=snapshot.pin_refs||{};
  applyCommentAliases(rev,snapshot.aliases,rows);
  if(reconcileCommentState(rev,rows))showDeletedDrafts(rev);
  // A PDF whose pages someone changed has a new file: what is held of the old one is let go.
  const newFiles=docs.filter(s=>{const old=doc(s.id);return old&&old.sha256!==s.sha256});
  for(const s of newFiles){forgetPdf(rev,s.id);if(s.id===st.doc)markupLayer.reset()}
- const sourcesChanged=newFiles.length>0||docs.length!==st.docs.length||docs.some((s,i)=>s.id!==st.docs[i].id||s.label!==st.docs[i].label);st.docs=docs;keepSheet();
+ const sourcesChanged=newFiles.length>0||docs.length!==st.docs.length||docs.some((s,i)=>s.id!==st.docs[i].id||s.label!==st.docs[i].label);st.docs=docs;keepSheet();studio?.checkSaved();pagesUI.invalidate();
  const next=new Map(activity.map(w=>[w.id,w])),old=new Map(st.rows.map(r=>[r.id,r.version]));
  const changedIds=new Set(),countChanged=rows.length!==st.rows.length;
  for(const r of rows){
@@ -1016,7 +1032,8 @@ const onChange=async()=>{
  else if(!left)await sync()
 };
 let navigationRequest=0;
-const home=portfolioUI({api,esc,modal,notify:flash,changed:onChange,fileLimit:()=>fileLimit,selectProject:project=>controller?.report({action:'view',mode:'projects',project}),openReview:async(project,review,doc)=>{
+const updates=updatesUI({api,esc,modal,flash});
+const home=portfolioUI({api,esc,modal,placeNotice:updates.placeNotice,setMode:m=>studio?.setMode(m),notify:flash,changed:onChange,fileLimit:()=>fileLimit,selectProject:project=>controller?.report({action:'view',mode:'projects',project}),openReview:async(project,review,doc)=>{
   const request=++navigationRequest,catalog=await readCatalog();if(request!==navigationRequest)return;
   st.project=project;st.catalog=catalog;await loadReview(review);if(request!==navigationRequest)return;
   home.hide();if(doc&&st.docs.some(s=>s.id===doc))pageChange(doc,1);else{render();shareView()}assistant.update()
@@ -1031,7 +1048,7 @@ async function navigate(view,agent){
    else await home.show(view.project);
    return
  }
- if(!['review','doc','page','comment','zoom','mode','scope','status','query','ai'].some(k=>k in view))return;
+ if(!['review','doc','page','comment','zoom','mode','scope','status','query','ai','panel','surface','find','markup_id'].some(k=>k in view))return;
  if(!view.review&&!st.review)return;
  if(view.review&&view.review!==st.review){st.catalog=await readCatalog();const r=st.catalog.reviews.find(x=>x.id===view.review);if(!r)return;st.project=r.project;await loadReview(r.id)}
  home.hide();
@@ -1044,9 +1061,16 @@ async function navigate(view,agent){
  if(hasPage&&(st.doc!==source.id||st.page!==page)){setScopeList();pageChange(source.id,page)}
  else if(changed){setScopeList();chooseInitial();render()}
  const selected=canonicalComment(view.comment);
- if(selected&&(st.id!==selected||!document.querySelector('.card[data-comment="'+CSS.escape(selected)+'"]')))jump(selected,true)
+ if(selected&&(st.id!==selected||!document.querySelector('.card[data-comment="'+CSS.escape(selected)+'"]')))jump(selected,true);
+ if(!agent||!liveBlocked())studio?.present(view);
 }
-assistant=assistantUI({api,esc,modal,changed:onChange,navigate,connect:()=>connect(),context:()=>{
+function docName(id,review){
+ if(!id)return '';
+ const current=!review||st.review===review?doc(id):null;
+ const known=st.catalog.reviews.find(r=>r.id===review);
+ return current?.label||current?.name||(!known?.project&&known?.name)||id;
+}
+assistant=assistantUI({api,esc,modal,docName,changed:onChange,navigate,connect:()=>connect(),context:()=>{
  const filters={};
  if(st.scope!=='*')filters.scope=st.scope;
  if(st.status!=='*')filters.status=st.status;
@@ -1055,12 +1079,12 @@ assistant=assistantUI({api,esc,modal,changed:onChange,navigate,connect:()=>conne
  if(st.mode==='sheet'){filters.doc=st.doc;filters.page=st.page}
  if(st.mode==='misc')filters.page=null;
  const c=document.body.classList.contains('home-open')?home.context():{project:st.project,review:st.review,comment:st.id,mode:st.mode,filters};
- if(c.mode==='sheet'){c.doc=st.doc;c.page=st.page;const chosen=markupLayer.selectedIds();if(chosen.length===1)c.markup=chosen[0];else if(chosen.length>1)c.markups=chosen.slice(0,100)}
- return {...c,projectName:st.catalog.projects.find(p=>p.id===c.project)?.name,reviewName:st.catalog.reviews.find(r=>r.id===c.review)?.name}
+ if(c.mode==='sheet'){c.doc=st.doc;c.docName=doc(st.doc)?.label||doc(st.doc)?.name;c.page=st.page;const chosen=markupLayer.selectedIds();if(chosen.length===1)c.markup=chosen[0];else if(chosen.length>1)c.markups=chosen.slice(0,100)}
+ return {...c,...(studio&&c.mode!=='projects'?studio.context():{}),projectName:st.catalog.projects.find(p=>p.id===c.project)?.name,reviewName:st.catalog.reviews.find(r=>r.id===c.review)?.name}
 }});
 function liveBlocked(){
  const field=document.activeElement;
- return $('modal').open||st.placing||st.adding||markupLayer.busy()||$('dictate')?.getAttribute('aria-pressed')==='true'||
+ return $('modal').open||studio?.hasDraft()||st.placing||st.adding||markupLayer.busy()||$('dictate')?.getAttribute('aria-pressed')==='true'||
    (field?.matches('input:not([type=checkbox]),textarea,[contenteditable=true]')&&
      !field.closest('#live-panel')&&!(field.id==='agent-message'&&!field.value.trim()))||
    [...drafts.values()].some(d=>d.dirty)||[...chatDrafts.values()].some(d=>d.text)
@@ -1099,7 +1123,11 @@ async function revealLive(e,valid){
  }
  if(source?.pages.length&&(!row||row.page)){
    if(page>source.pages.length)return false;
-   if(st.mode!=='sheet'||st.doc!==source.id||st.page!==page){st.mode='sheet';pageChange(source.id,page)}
+   const zoom=typeof t.zoom==='number'?Math.max(ZOOM_MIN,Math.min(ZOOM_MAX,t.zoom)):st.zoom;
+   if(st.mode!=='sheet'||st.doc!==source.id||st.page!==page){
+     st.mode='sheet';st.zoom=zoom;pageChange(source.id,page)
+   }else if(st.zoom!==zoom)setZoom(zoom);
+   if(valid()&&['agent_focus','open_view'].includes(e.op)&&!['canceled','failed'].includes(e.phase))studio?.present(t);
  }
  if(row&&(!row.page||!source||row.doc===source.id&&row.page===page)){
    const card=document.querySelector('.card[data-comment="'+CSS.escape(row.id)+'"]');
@@ -1163,17 +1191,25 @@ function decorateLive(e){
  }else{marker?.remove();lastMark=''}
  document.body.classList.toggle('live-pulsing',!!e&&['working','thinking','preview','draft'].includes(e.phase)&&Date.now()-e.at<120000)
 }
-if(!controller)liveUI=liveActivity({reveal:revealLive,decorate:decorateLive,blocked:liveBlocked,openChat:assistant.showActivity});
+if(!controller)liveUI=liveActivity({reveal:revealLive,decorate:decorateLive,blocked:liveBlocked,openChat:assistant.showActivity,
+  place:t=>[t.doc?docName(t.doc,t.review):st.catalog.reviews.find(r=>r.id===t.review)?.name||t.review,
+   t.page?'p. '+t.page:'',t.comment].filter(Boolean).join(' · ')||st.catalog.projects.find(p=>p.id===t.project)?.name||'Workspace'});
 // New versions: a notice when one is out, and Workspace > Updates. A tab that an agent drives does not show it.
-const updates=updatesUI({api,esc,modal,flash});
 if(!controller)updates.start();
 $('account').onclick=()=>connect();
-$('layout-button').onclick=e=>modules.menu(e.currentTarget);
+$('layout-button').onclick=()=>studio.layout(document.querySelector('.header-menu'));
 // The guidance row of the markup tools follows whichever tools are open.
 modules.onChange(()=>markupLayer.refresh());
 $('assistant-toggle').onclick=()=>assistant.show();
-$('home').onclick=$('projects-button').onclick=safe(async()=>{await home.show(homeKey());controller?.report({action:'view',mode:'projects',project:st.project||undefined});assistant.update()});
+$('home').onclick=$('projects-button').onclick=safe(async e=>{await home.show(e.target.closest('button')?.id==='projects-button'?homeKey():'*home');controller?.report({action:'view',mode:'projects',project:st.project||undefined});assistant.update()});
 phoneChrome({markupTool:()=>markupLayer.toolName()});
+const agentInbox=inboxUI({api,esc,modal,changed:onChange,state:st});
+studio=studioUI({api,esc,flash,modal,quickHistory:tools.quickHistory,closeModal:()=>$('modal').close(),state:st,current:currentPdf,modules,marks:markupLayer,doc,home,pref,
+ page:pageChange,zoom:setZoom,stepZoom,pdf:getPdf,view:mode=>{st.mode=mode;chooseInitial();render();shareView()},
+ print:()=>printer.open(),undoRedo:r=>tools.step(r),views:modes,navigate,saver,changedPDF:pagesChanged,assistantUpdate:()=>assistant?.update(),
+ collapseCards:()=>{if(st.mode==='sheet'&&$('stage')&&sheetPage().windows.size){manageSheetCells({collapse:true});shareView()}},
+ createComment:createDialog,jump,sync,render,change:onChange,cancelPin:cancelPinMode,states,disposition,
+ changeTheme,settings:openSetup,setup:connect,actor:()=>actor,showMarkup,addPdf:addPdfDialog,removePdf:removePdfDialog,assistant:()=>assistant,chooseFiles:(files,at)=>pagesUI.insertFiles(files,at)});
 document.querySelector('.mobile-menu').onclick=e=>{const open=document.body.classList.toggle('menu-open');e.currentTarget.setAttribute('aria-expanded',String(open))};
 $('queue').addEventListener('click',e=>{if(e.target.closest('button')&&innerWidth<=760){document.body.classList.remove('menu-open');document.querySelector('.mobile-menu').setAttribute('aria-expanded','false')}});
 try{
@@ -1185,9 +1221,9 @@ try{
  const address=new URLSearchParams(location.search),asked=address.get('pdf');
  if(asked){address.delete('pdf');history.replaceState(null,'',location.pathname+(address.toString()?'?'+address:''))}
  const target=saved?JSON.parse(saved):null;await catalog(asked||target?.review);
- if(asked&&st.review===asked){ownStart=true;home.hide();render();shareView();assistant.update()}
+ if(asked&&st.review===asked){home.hide();render();shareView();assistant.update()}
  else if(asked){await home.show(PDFS);flash('That PDF is no longer in MarkZeroPDF. Open it again to bring it back.')}
- else if(target&&target.review===st.review&&st.rows.some(r=>r.id===canonicalComment(target.id))){home.hide();openConversation(target.id)}else await home.show(homeKey())
+ else if(target&&target.review===st.review&&st.rows.some(r=>r.id===canonicalComment(target.id))){home.hide();openConversation(target.id)}else await home.show('*home')
 }catch(e){$('body').textContent=e.message}
 if(controller){
  controller.start(assistant.showActivity);
@@ -1195,5 +1231,5 @@ if(controller){
    const card=e.target.closest('.card');
    if(card&&e.target.matches('[data-chat-text]'))controller.report({action:'draft',review:st.review,id:card.dataset.comment,field:'chat',text:e.target.value},true)
  });
-}else liveUI.start(ownStart);
+}else liveUI.start();
 

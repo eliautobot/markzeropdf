@@ -422,6 +422,16 @@ def measure_items(markup, page_w, page_h, scale):
 
 
 def build(markup, page_w, page_h, picture=None, scale=None):
+    angle=markup.get("page_turn",0)
+    if angle:
+        import page_geometry
+        unturned=page_geometry.moved(markup,-angle);unturned.pop("page_turn",None)
+        w,h=(page_h,page_w) if angle in (90,270) else (page_w,page_h)
+        return page_geometry.rotated_display(build(unturned,w,h,picture,scale),w,h,angle)
+    return _build(markup,page_w,page_h,picture,scale)
+
+
+def _build(markup,page_w,page_h,picture,scale):
     """Display list for one validated markup on a page of page_w by page_h points.
 
     picture is the stored image record of an image or image stamp. scale is the sheet's scale for a measurement.
@@ -442,6 +452,23 @@ def build(markup, page_w, page_h, picture=None, scale=None):
             # Drawn by hand with a wide tip. One stroke never darkens where it crosses itself.
             return [_path(poly_path([px(p) for p in stroke_points]), stroke=color, width=max(width, 1.0), opacity=opacity,
                           blend="multiply") for stroke_points in markup["paths"]]
+        if markup.get("variant"):
+            lines = []
+            for q in markup["quads"]:
+                a, b, c, d = [px(q[i:i + 2]) for i in range(0, 8, 2)]
+                fraction = .5 if markup["variant"] == "StrikeOut" else .93
+                x, y = (a[i] + fraction * (d[i] - a[i]) for i in (0, 1))
+                dx, dy = (b[0] + fraction * (c[0] - b[0]) - x, b[1] + fraction * (c[1] - b[1]) - y)
+                length = math.hypot(dx, dy)
+                points = [(x, y)]
+                if markup["variant"] == "Squiggly" and length:
+                    count = min(2000, max(2, 2 * round(length / 4)))
+                    for i in range(1, count):
+                        wave = (i % 2) * min(1.5, length / count) / length
+                        points.append((x + dx * i / count + dy * wave, y + dy * i / count - dx * wave))
+                points.append((x + dx, y + dy))
+                lines.append(_path(poly_path(points), stroke=color, width=1, opacity=opacity))
+            return lines
         return [_path(poly_path([px(q[i:i + 2]) for i in range(0, 8, 2)], True), fill=color, opacity=opacity,
                       blend="multiply", round_join=False) for q in markup["quads"]]
     if kind == "rectangle":
@@ -463,12 +490,26 @@ def build(markup, page_w, page_h, picture=None, scale=None):
                 items.append(_path(head, fill=color, opacity=opacity, round_join=False))
         return [_path([("M", *a), ("L", *end)], stroke=color, width=max(width, .25), dash=dash, opacity=opacity)] + items
     if kind in ("polyline", "polygon"):
+        if markup.get("variant") == "PolygonCloud":
+            points = [px(p) for p in markup["points"]]
+            # Bound the number of arcs even on unusually large engineering sheets.
+            chord = max(min(16, 9 + 2 * width), measure.path_length(points, closed=True) / 4000)
+            path = cloud_path(points, chord)
+            if not path:
+                raise Problem("A cloud needs distinct corners.")
+            return [_path(path, stroke=color, fill=fill, width=max(width, .5), opacity=opacity)]
         closed = kind == "polygon"
         return [_path(poly_path([px(p) for p in markup["points"]], closed), stroke=stroke if closed else color,
                       fill=fill if closed else None, width=max(width, .25) if not closed else width, dash=dash, opacity=opacity)]
     if kind == "pen":
         return [_path(poly_path([px(p) for p in stroke_points]), stroke=color, width=max(width, .25), opacity=opacity)
                 for stroke_points in markup["paths"]]
+    if markup.get("variant") == "Text":
+        x, y, right, bottom = rect
+        w, h = right - x, bottom - y
+        return [_path(rect_path(*rect), stroke=color, fill=fill, width=.8, opacity=opacity)] + [
+            _path(poly_path([(x + w * .2, y + h * f), (x + w * .8, y + h * f)]),
+                  stroke=color, width=.8, opacity=opacity) for f in (.3, .5, .7)]
     if kind in ("text", "callout"):
         lines, _ = fit_text_box(markup["text"], markup["size"], rect[2] - rect[0])
         items = []
@@ -592,5 +633,6 @@ def for_browser(items):
             x0, y0, x1, y1 = item["rect"]
             row = dict(k="image", x=round(x0, 2), y=round(y0, 2), w=round(x1 - x0, 2), h=round(y1 - y0, 2),
                        stamp=item["stamp"], o=item["opacity"])
+            if item.get("turn"):row["a"]=item["turn"]
         out.append(row)
     return out

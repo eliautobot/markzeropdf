@@ -40,7 +40,7 @@ OPS = {
                     "settings.pages is all, current (with settings.page), view (only the part of settings.page that settings.view gives as "
                     "[left, top, right, bottom] fractions of the page) or page numbers and ranges such as 1,3-5. paper is default (the printer's), "
                     "auto (for each page the smallest paper it fits on at its own size) or a paper id from printers_list; orientation is auto, portrait or landscape. "
-                    "content is document_markups, document or markups. copies, collate and reverse. rotation turns the pages by 0, 90, 180 or 270 degrees. "
+                    "content is document_markups, document (no review annotations), markups or source (includes deleted source annotations). copies, collate and reverse. rotation turns the pages by 0, 90, 180 or 270 degrees. "
                     "scaling is fit (to the printable area), actual, shrink (only pages that do not fit) or custom with scale in percent. center, or offset_x "
                     "and offset_y in inches from the top left of the printable area. dim lightens the PDF's own content so the markups stand out; pins "
                     "prints the comment pins. Returns the job: follow it with print_status. A printer that saves a file (to_file in printers_list) "
@@ -54,7 +54,7 @@ READS = {"printers_list", "print_preview", "print_status"}
 WRITES = {"print_start", "print_cancel"}
 ALL = READS | WRITES
 
-CONTENT = ("document_markups", "document", "markups")
+CONTENT = ("document_markups", "document", "markups", "source")
 SCALING = ("fit", "actual", "shrink", "custom")
 ORIENTATION = ("auto", "portrait", "landscape")
 DEFAULTS = dict(pages="all", page=1, view=None, paper="default", orientation="auto", content="document_markups",
@@ -190,7 +190,7 @@ def print_document(review, doc, s, numbers):
     import markups
     fitz = _fitz()
     marks = s["content"] != "document"
-    _, data, _ = markups.export_pdf(review, doc, pages=numbers, markups=marks, pins=marks and s["pins"])
+    _, data, _ = markups.export_pdf(review, doc, pages=numbers, mode="source" if s["content"]=="source" else "current" if marks else "clean", pins=marks and s["content"]!="source" and s["pins"])
     with store.PDF_LOCK:
         pdf = fitz.open(stream=data, filetype="pdf")
         try:

@@ -3,7 +3,7 @@
 ## How MarkZeroPDF is meant to run
 
 MarkZeroPDF is a single-user program. Its service listens on `127.0.0.1` only, so other computers cannot reach it,
-and it has no login of its own. Do not put it behind a public address or a reverse proxy without adding your own
+and existing desktop workspaces are open to local clients until protected access is enabled. Do not expose it at a public address or behind a proxy without appropriate
 authentication in front of it. To reach it from another machine, use an SSH tunnel as [GUIDE.md](GUIDE.md) describes.
 
 ## What it protects
@@ -23,9 +23,14 @@ authentication in front of it. To reach it from another machine, use an SSH tunn
 ## What it does not protect against
 
 - Other programs running as your Windows user. They can read what you can read, including the data folder.
-- An AI model following instructions hidden inside a document. Unless you switch the assistant to automatic, it holds
-  a change that touches several records for your approval. Keep it that way for documents you do not trust, and check
-  the activity log, which records every change and who made it.
+- Malicious instructions in documents. Choose read only for untrusted work. The default approval policy holds individual and bulk document changes; inspect the exact actions before approving. Auto-add permits eligible additions without prompting.
+- Accidental transmission by a provider or client you choose to trust. Read access can include comments, text, page images and form data. Share the minimum, revoke unneeded access and keep exported files separate from backups.
+
+## Local agent access and recovery
+
+Enable protected connections before granting outside programs access on a shared desktop. Use a distinct expiring key per integration and review. A workspace-wide key is intentionally broad. Never include a key in a URL, issue report, screenshot or shared file. Keys, owner sessions and local access settings are separate from portable review data; verify access after moving a workspace. Android starts protected and supports scoped clients on the same device. These controls do not protect against compromised operating-system accounts.
+
+Back up and verify before upgrading. Existing workspaces migrate forward; do not use an older app with upgraded data. Keep pre-upgrade backups separately. A redacted derivative does not purge source files, page history, backups or copies already shared.
 
 ## Reporting a vulnerability
 

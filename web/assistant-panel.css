@@ -36,7 +36,7 @@
 #agent-jump-latest span::before,#agent-jump-latest span::after{content:"";position:absolute}
 #agent-jump-latest span::before{left:7px;top:1px;height:13px;border-left:2px solid currentColor}
 #agent-jump-latest span::after{left:3px;top:5px;width:8px;height:8px;box-sizing:content-box;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
-@media(pointer:coarse){#agent-jump-latest{width:44px;height:44px}}
+@media (pointer:coarse), (hover:none){#agent-jump-latest{width:44px;height:44px}}
 #conversation{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;scrollbar-gutter:stable;padding:12px 13px 8px 16px}
 #conversation:focus:not(:focus-visible){outline:0}
 #conversation-content{display:flow-root}

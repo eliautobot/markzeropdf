@@ -89,6 +89,7 @@ export class SheetCards {
     this.scroll = stage.querySelector('#scroll');
     this.tray = stage.querySelector('#slot');
     this.tray.className = 'sheet-windows';
+    this.tray.setAttribute('role', 'group');
     this.tray.setAttribute('aria-label', 'Open comment cards');
     this.svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
     this.svg.classList.add('cords');

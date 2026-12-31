@@ -5,6 +5,7 @@
    pasted in with Ctrl+V. A right-click opens the page actions: copy, paste, insert, extract and delete.
    Every change is a pages_ operation of the service, which an agent can make too, and Undo takes it back. What is
    drawn and pinned on a page moves with it. */
+import {TOUCH_QUERY} from './touch.js';
 import {AnnotationMode} from './vendor/pdf.min.mjs';
 import {showMenu} from './markup-menu.js';
 import {ask, canChooseFiles, chooseFile, download, fetchPdf, writeFile} from './save-pdf.js';
@@ -77,11 +78,40 @@ export function pagesPanel(host) {
   let carried = null;          // thumbnails already drawn, carried to the pages' new places after a change made here
   let drag = null, listing = 0, listTimer = 0;
   const items = new Map();     // page number -> its thumbnail
-  const queue = [];
+  const queue = new Set(), near = new Set(), rendered = new Map();
+  // Only a small working set owns pixels. Keep the light page placeholders
+  // for native scrolling, focus, selection and drag/drop across long ranges.
+  const pixels = 12_000_000;
+  let used = 0;
+  function evict(){
+    for(const [n,area] of rendered){
+      if(used<=pixels&&rendered.size<=32)break;
+      if(near.has(n))continue;
+      const el=items.get(n);
+      if(el){el.firstChild.replaceChildren();delete el.dataset.drawn}
+      rendered.delete(n);used-=area;
+    }
+  }
+  function touch(n){
+    const canvas=items.get(n)?.firstChild.querySelector('canvas');
+    if(!canvas)return;
+    used-=rendered.get(n)||0;rendered.delete(n);
+    const area=canvas.width*canvas.height;
+    rendered.set(n,area);used+=area;evict();
+  }
+  function resetViews(){
+    seq++;queue.clear();near.clear();used=0;rendered.clear();
+  }
   let drawing = 0;
   // Thumbnails are drawn as they come into view, and a little ahead of it, so a long PDF opens at once.
   const observer = new IntersectionObserver(entries => {
-    for (const entry of entries) if (entry.isIntersecting) want(Number(entry.target.dataset.page));
+    for(const entry of entries){
+      const n=Number(entry.target.dataset.page);
+      if(items.get(n)!==entry.target)continue;
+      if(entry.isIntersecting){near.add(n);touch(n);want(n)}
+      else {near.delete(n);queue.delete(n)}
+    }
+    evict();
   }, {root: grid, rootMargin: '400px'});
 
   // --- what is on screen ---------------------------------------------------------------------------------------
@@ -89,7 +119,7 @@ export function pagesPanel(host) {
   const count = () => where?.pages.length || 0;
   function show(next) {
     // Called whenever the review screen is drawn. The thumbnails are made again only when the PDF itself changed.
-    if (!next) { where = null; info = null; built = ''; for (const el of items.values()) observer.unobserve(el); items.clear(); grid.replaceChildren(); counter.textContent = ''; return; }
+    if (!next) { resetViews();where = null; info = null; built = ''; for (const el of items.values()) observer.unobserve(el); items.clear(); grid.replaceChildren(); counter.textContent = ''; return; }
     const key = [next.review, next.doc, next.sha, host.marks()].join('/'), newDoc = !where || where.review !== next.review || where.doc !== next.doc;
     where = next;
     if (newDoc) { selected = new Set([next.page]); anchor = focus = next.page; info = null; }
@@ -97,7 +127,7 @@ export function pagesPanel(host) {
     current();
   }
   function build() {
-    ++seq; queue.length = 0;
+    resetViews();
     for (const el of items.values()) observer.unobserve(el);
     items.clear();
     const keep = carried?.sha === where.sha ? carried : null;
@@ -115,7 +145,7 @@ export function pagesPanel(host) {
       paper.style.aspectRatio = (g.w || 612) + ' / ' + (g.h || 792);
       const old = keep?.canvases.get(n);
       if (old) { paper.append(old); el.dataset.drawn = keep.size; }
-      items.set(n, el); observer.observe(el);
+      items.set(n, el); if(el.dataset.drawn)touch(n);observer.observe(el);
       return el;
     });
     grid.replaceChildren(...nodes, marker);
@@ -170,19 +200,37 @@ export function pagesPanel(host) {
   function want(n) {
     const el = items.get(n);
     if (!el || Number(el.dataset.drawn) === SIZES[size] || el.dataset.queued) return;
-    el.dataset.queued = '1'; queue.push(n); pump();
+    queue.add(n);pump();
   }
   function pump() {
-    while (drawing < 2 && queue.length) {
-      const n = queue.shift(), el = items.get(n);
-      if (!el) continue;
-      drawing++;
-      draw(n, el, seq).finally(() => { delete el.dataset.queued; drawing--; pump(); });
+    while (drawing < 2 && queue.size) {
+      const n=queue.values().next().value,el=items.get(n);
+      queue.delete(n);
+      if(!el||!near.has(n)||el.dataset.queued)continue;
+      const mine=seq,requested=SIZES[size];
+      el.dataset.queued='1';drawing++;
+      draw(n,el,mine).finally(()=>{
+        delete el.dataset.queued;drawing--;
+        if(items.get(n)===el){
+          if(mine===seq&&Number(el.dataset.drawn)===requested)touch(n);
+          if(near.has(n)&&(mine!==seq||requested!==SIZES[size]))want(n);
+        }
+        pump();
+      });
     }
   }
   async function draw(n, el, mine) {
     const at = where, width = SIZES[size];
     try {
+      if(host.marks()){
+        const {image}=await host.api('pdf_thumbnail',{review:at.review,id:at.doc,page:n});
+        if(mine!==seq)return;
+        const img=new Image();img.src=image;await img.decode();
+        if(mine!==seq)return;
+        const canvas=document.createElement('canvas');canvas.width=img.width;canvas.height=img.height;
+        canvas.getContext('2d').drawImage(img,0,0);
+        el.firstChild.replaceChildren(canvas);el.dataset.drawn=width;el.classList.remove('failed');return;
+      }
       const pdf = await host.pdf(at.review, at.doc), page = await pdf.getPage(n);
       if (mine !== seq) return;
       const unit = page.getViewport({scale: 1}), ratio = Math.min(devicePixelRatio || 1, 2);
@@ -278,7 +326,7 @@ export function pagesPanel(host) {
     const entries = [];
     if (n) entries.push({label: 'Go to page ' + n, run: () => host.go(n)}, null);
     // A finger cannot drag a page as a mouse does: on a touch screen the menu moves the chosen pages instead.
-    if (chosen.length && matchMedia('(pointer: coarse)').matches) entries.push(
+    if (chosen.length && matchMedia(TOUCH_QUERY).matches) entries.push(
       {label: many ? 'Move ' + chosen.length + ' pages earlier' : 'Move page earlier', run: () => shift(-1), disabled: first <= 1 && chosen.every((p, i) => p === i + 1)},
       {label: many ? 'Move ' + chosen.length + ' pages later' : 'Move page later', run: () => shift(1), disabled: last >= count() && chosen.every((p, i) => p === count() - chosen.length + 1 + i)}, null);
     entries.push({label: many ? 'Copy ' + chosen.length + ' pages' : 'Copy page', keys: MOD + 'C', run: () => copy(chosen), disabled: !chosen.length},
@@ -459,7 +507,7 @@ export function pagesPanel(host) {
   });
 
   // --- extracting pages ----------------------------------------------------------------------------------------
-  const pagesUrl = (at, list, marks) => '/pages-pdf/' + encodeURIComponent(at.review) + '/' + encodeURIComponent(at.doc) + '?pages=' + list.join(',') + '&markups=' + (marks ? 1 : 0);
+  const pagesUrl = (at, list, marks) => '/pages-pdf/' + encodeURIComponent(at.review) + '/' + encodeURIComponent(at.doc) + '?pages=' + list.join(',') + '&mode=' + encodeURIComponent(marks);
   async function saveOne(at, list, marks) {
     // Like Save As: the reviewer chooses where the new PDF goes.
     const name = extractName(at.name, list);
@@ -493,19 +541,19 @@ export function pagesPanel(host) {
   function extract(chosen) {
     if (!where || !chosen.length) return;
     const at = where, run = task => task.catch(e => { if (e.name !== 'AbortError') host.flash(e.message); });
-    if (chosen.length === 1) { run(saveOne(at, chosen, true)); return; }       // one sheet goes straight to Save As
     host.modal('Extract pages', '<form class="pages-extract"><p>Makes a new PDF of pages of ' + host.esc(at.label) + '. The pages stay in this PDF as they are.</p>' +
       '<label class="field">Pages<input name="pages" autocomplete="off" value="' + host.esc(pageWords(chosen).replace(' and ', ', ')) + '"></label>' +
       '<fieldset class="pages-split"><legend>Make</legend><label><input type="radio" name="split" value="one" checked> One PDF of these pages</label>' +
       '<label><input type="radio" name="split" value="each"> A PDF of its own for each page</label></fieldset>' +
-      '<label class="ai"><input type="checkbox" name="markups" checked> Include the markups</label>' +
+      '<label class="field">Content<select name="mode"><option value="current">Current review · edited markups</option><option value="clean">Page content only · no annotations</option><option value="source">Source annotations · includes deleted items</option></select></label>' +
+      '<p class="hint">Page content keeps form fields and anything printed or flattened onto the page. It is not redaction.</p>' +
       '<p class="form-error" role="alert" hidden></p><div class="actions"><button type="submit" class="primary">Extract…</button></div></form>');
     const form = document.querySelector('.pages-extract'), error = form.querySelector('.form-error');
     form.onsubmit = e => {
       e.preventDefault();
       const list = readPages(form.elements.pages.value, at.pages.length);
       if (typeof list === 'string') { error.textContent = list; error.hidden = false; return; }
-      const marks = form.elements.markups.checked, each = form.elements.split.value === 'each';
+      const marks = form.elements.mode.value, each = form.elements.split.value === 'each';
       host.closeModal();
       run(each ? saveEach(at, list, marks) : saveOne(at, list, marks));
     };
@@ -513,6 +561,12 @@ export function pagesPanel(host) {
 
   return {
     element: root, show, refresh, insertFiles, pasteData,
+    invalidate(){
+      resetViews();
+      for (const el of items.values()) {
+        delete el.dataset.drawn;el.firstChild.replaceChildren();observer.unobserve(el);observer.observe(el);
+      }
+    },
     history: () => info ? {undo: info.undo || null, redo: info.redo || null} : {undo: null, redo: null},
     step: (redo, edit) => change(redo ? 'pages_redo' : 'pages_undo', edit ? {edit} : {}),
     busy: () => !!busy,

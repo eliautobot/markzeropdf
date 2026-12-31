@@ -5,6 +5,8 @@ import {fileBase64} from './portfolio.js';
 import {assistantLayout} from './assistant-layout.js';
 import {conversationView} from './assistant-turns.js';
 
+import {sharingPanel,showProof} from './assistant-sharing.js';
+import {icon} from './icons.js';
 const $=id=>document.getElementById(id);
 
 // Only complete replies to the displayed yes/no question can settle its transaction.
@@ -24,10 +26,10 @@ function proposalDecision(message){
   return cancel.test(reply)?'cancel':''
 }
 
-export function assistantUI({api,esc,context,changed,navigate,connect,modal}){
+export function assistantUI({api,esc,context,changed,navigate,connect,modal,docName}){
   const panel=$('assistant-panel'),layout=assistantLayout(panel),input=$('agent-message');
   const lastSpoken=new Map();
-  const conversation=conversationView($('conversation'),esc,turn=>lastSpoken.get(session)?.id===turn.id&&lastSpoken.get(session).sent);
+  const conversation=conversationView($('conversation'),esc,turn=>lastSpoken.get(session)?.id===turn.id&&lastSpoken.get(session).sent,docName);
   const drafts=new Map(),outbox=new Map(),processed=new Set(),promptDrafts=new Map();
   const approvalSelect=$('agent-approval'),draftTargets=new Map(),settling=new Set(),modeSaves=new Set();
   let approvalMode='manual',loadedPolicySession='';
@@ -38,10 +40,9 @@ export function assistantUI({api,esc,context,changed,navigate,connect,modal}){
   let promptVersion=0,savedPrompt=null;
   const status=t=>{$('agent-status').textContent=t};
   const selection=()=>fixed||context();
-  function labelContext(){
-    const c=selection(),label=[c.projectName||c.project,c.reviewName||c.review,c.doc,c.page?'p. '+c.page:'',c.comment,c.markup?'markup '+c.markup:c.markups?c.markups.length+' markups':''].filter(Boolean).join(' / ')||'All projects';
-    $('agent-context').textContent=label;$('agent-context').title=label
-  }
+  let destination='';
+  const sharing=sharingPanel({api,esc,modal,selection,session:()=>session,provider:()=>({id:provider,label:connectionName,model:$('agent-model').value,address:destination})});
+  function labelContext(){sharing.refresh()}
   function last(){return turns.at(-1)}
   function pendingProposal(){return last()?.status==='pending'?last().id:''}
   function canSend(){return !!(open&&!advanced&&!switching&&session&&loadedPolicySession===session&&!settling.has(session)&&!modeSaves.has(session)&&last()?.status!=='running'&&outbox.get(session)?.status!=='queued'&&(models.length||pendingProposal()))}
@@ -77,7 +78,7 @@ export function assistantUI({api,esc,context,changed,navigate,connect,modal}){
     const state=await api('inference_status');if(epoch!==catalogVersion||!open)return;
     const active=state.connections.find(c=>c.id===state.active);
     if(!active){status('Choose a connection to start a chat.');return}
-    provider=active.id;connectionName=active.label;
+    provider=active.id;connectionName=active.label;destination=active.url||(active.kind==='claude'?'Anthropic':'ChatGPT');labelContext();
     $('agent-connect').textContent=active.label+' ▾';$('settings-connection').textContent=active.label;
     const audioLoad=audioSettings.load(active.id).then(value=>{if(epoch===catalogVersion)chooseAudio(value)}).catch(e=>{
       if(epoch===catalogVersion)$('voice-engine').textContent=e.message
@@ -99,7 +100,16 @@ export function assistantUI({api,esc,context,changed,navigate,connect,modal}){
     const list=document.createDocumentFragment();
     for(const row of sessionRows){
       const b=document.createElement('button');b.type='button';b.dataset.sessionId=row.id;b.textContent=row.title;b.title=row.title;
-      if(row.id===session)b.setAttribute('aria-current','true');list.append(b)
+      if(row.id===session)b.setAttribute('aria-current','true');
+      const line=document.createElement('div');line.className='chat-line';
+      const remove=document.createElement('button');remove.type='button';remove.setAttribute('aria-label','Delete conversation: '+row.title);remove.innerHTML=icon('trash',16);
+      remove.onclick=()=>act(async()=>{
+        if(!confirm('Delete this local conversation and all of its attachments? Applied edits stay in the review. This does not remove any provider history.'))return;
+        await api('assistant_delete',{session:row.id,confirm:true});
+        drafts.delete(row.id);outbox.delete(row.id);draftTargets.delete(row.id);
+        if(row.id===session){session='';turns=[];conversation.clear();await choose(false)}else await refreshSessions();
+      });
+      line.append(b,remove);list.append(line)
     }
     $('sessions').replaceChildren(list)
   }
@@ -168,13 +178,22 @@ export function assistantUI({api,esc,context,changed,navigate,connect,modal}){
     if(!open||session!==id||watchVersion!==version)return;
     turns=snapshot.turns;
     if(!modeSaves.has(id)&&modeAtRequest===modeVersions.get(id)){
-      loadedPolicySession=id;approvalMode=snapshot.approval_mode==='auto'?'auto':'manual';approvalSelect.value=approvalMode
+      loadedPolicySession=id;approvalMode=['readonly','auto'].includes(snapshot.approval_mode)?snapshot.approval_mode:'manual';approvalSelect.value=approvalMode
     }
     const outgoing=outbox.get(id);
     if(outgoing&&turns.some(t=>t.id===outgoing.id)){
       acknowledgeDelivery(id,outgoing);outbox.delete(id)
     }
-    $('agent-files').textContent=snapshot.files.map(f=>f.name).join(' · ');
+    const files=$('agent-files');files.replaceChildren();
+    for(const f of snapshot.files){
+      const b=document.createElement('button');b.type='button';b.className='chat-file';b.title='Remove '+f.name;b.setAttribute('aria-label',b.title);
+      b.innerHTML=icon('document',15)+'<span>'+esc(f.name)+'</span>'+icon('close',14);
+      b.onclick=()=>act(async()=>{
+        if(!confirm('Remove this attachment from the local chat? Earlier messages and any PDF added to a review will remain.'))return;
+        await api('assistant_detach',{session:id,id:f.id});await refresh();
+      });files.append(b);
+    }
+    labelContext();
     if($('agent-status').textContent==='Reconnecting to the conversation…')status('');
     displayAll();
     if(initial)for(const turn of turns)if(turn.status==='applied')processed.add(turn.id);
@@ -200,12 +219,15 @@ export function assistantUI({api,esc,context,changed,navigate,connect,modal}){
   async function choose(makeNew,id){
     if(switching)return;
     advanced=false;layout.advanced(false);fixed=null;labelContext();status('');
+    const opener=document.activeElement;
     await loadSession(id,makeNew);
     if(!open)return;
     if(panel.clientWidth<640)layout.rail(false);
-    input.focus()
+    if(document.activeElement===opener)input.focus({preventScroll:true})
   }
   async function show(prompt='',target=null,focusInput=true){
+    // Loading a conversation must not steal focus back from another command.
+    const opener=document.activeElement;
     const wasOpen=open;
     if(wasOpen&&(prompt||target))voice.cancel();
     open=true;fixed=target;advanced=false;
@@ -214,7 +236,7 @@ export function assistantUI({api,esc,context,changed,navigate,connect,modal}){
       if(!wasOpen)await Promise.all([loadSession(session||localStorage.getItem('review.chat')),loadModels()]);
       else if(!models.length)await loadModels();
       if(!open)return;
-      if(prompt){setValue(prompt);drafts.set(session,prompt)}if(focusInput)input.focus()
+      if(prompt){setValue(prompt);drafts.set(session,prompt)}if(focusInput&&document.activeElement===opener)input.focus({preventScroll:true})
     }catch(e){status(e.message)}
   }
   async function loadPrompt(){
@@ -296,7 +318,7 @@ export function assistantUI({api,esc,context,changed,navigate,connect,modal}){
       notifySession(id);
       if(session===id&&open){
         approvalMode=result.approval_mode;approvalSelect.value=approvalMode;
-        status(approvalMode==='auto'?(pendingProposal()?'Auto-apply is on for future requests. This proposal still needs your decision.':'Auto-apply is on for future requests in this chat.'):'Manual approvals are on for this chat.')
+        status(({auto:'Only new comments and markups can be added automatically. Other changes need approval.',manual:'You’ll be asked before any change.',readonly:'Read only. This chat cannot change documents.'})[approvalMode])
       }
     }catch(e){
       if(session===id&&open){approvalSelect.value=approvalMode;status(e.message)}
@@ -320,14 +342,30 @@ export function assistantUI({api,esc,context,changed,navigate,connect,modal}){
     const field=e.target,file=field.files[0],id=session;if(!file)return;field.value='';
     if(file.size>32*1024*1024)throw Error('Chat attachments support up to 32 MiB. Use the review document upload for larger files.');
     await api('assistant_attach',{session:id,name:file.name,content:await fileBase64(file)});
-    if(open&&id===session){await refresh();status('File attached to this chat.')}
+    if(open&&id===session){await refresh();status(sharing.options().attachments?'File available to this chat.':'Attached locally. Enable files in Sharing to use it.');if(!sharing.options().attachments)await sharing.open()}
+  });
+  function included(id){
+    const item=[...$('conversation').querySelectorAll('button[data-confirm]')].find(b=>b.dataset.confirm===id)?.closest('article');
+    const all=item?[...item.querySelectorAll('[data-pick]')]:[];
+    return all.length?all.filter(b=>b.checked).map(b=>Number(b.dataset.pick)):undefined;
+  }
+  $('conversation').addEventListener('change',e=>{
+    const row=e.target;if(!row.matches('[data-pick]'))return;
+    const card=row.closest('article'),confirm=card.querySelector('[data-confirm]');
+    for(const b of card.querySelectorAll('[data-pick]'))if(b.dataset.group===row.dataset.group)b.checked=row.checked;
+    const chosen=included(confirm.dataset.confirm)||[],n=chosen.length;
+    for(const preview of card.querySelectorAll('[data-preview-pin]')){
+      preview.disabled=!chosen.includes(Number(preview.dataset.index));
+      preview.title=preview.disabled?'Include this change to preview it.':'Preview selected changes';
+    }
+    confirm.disabled=!n;confirm.textContent=n?'Apply '+n+' selected':'Choose changes';
   });
   async function settle(id,turnId,decision,via){
     if(!turnId||session!==id||settling.has(id))return {approval:'stale'};
     settling.add(id);controls();
     let result;
     try{
-      result=await api(decision==='apply'?'assistant_confirm':'assistant_cancel',{session:id,id:turnId,via});
+      result=await api(decision==='apply'?'assistant_confirm':'assistant_cancel',{session:id,id:turnId,via,selected:decision==='apply'?included(turnId):undefined});
     }catch(e){
       // A dropped response can follow a committed decision. Re-read the same proposal before offering a retry.
       const saved=await api('assistant_turn',{session:id,id:turnId}).catch(()=>null);
@@ -370,7 +408,8 @@ export function assistantUI({api,esc,context,changed,navigate,connect,modal}){
       return settle(sessionId,pending,decision,fromVoice||dictated?'voice':'chat')
     }
     if(!fromVoice)voice.beforeSend();
-    const payload=retry?.payload||{session:sessionId,id:crypto.randomUUID(),message,provider,model:$('agent-model').value,effort:$('agent-effort').value,context:selection()};
+    const payload=retry?.payload||{session:sessionId,id:crypto.randomUUID(),message,provider,model:$('agent-model').value,effort:$('agent-effort').value,context:selection(),sharing:sharing.options()};
+    if(!retry)sharing.sent();
     // A document action supplies the target of its first request. Later turns follow the visible workspace.
     if(fixed&&!retry){fixed=null;labelContext()}
     const spoken=retry?retry.spoken:fromVoice||!!dictated;
@@ -400,6 +439,47 @@ export function assistantUI({api,esc,context,changed,navigate,connect,modal}){
   input.onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey&&!e.isComposing){e.preventDefault();if(canSend())act(()=>submitMessage())}};
   $('conversation').onclick=e=>act(async()=>{
     const b=e.target.closest('button');if(!b)return;
+    if(b.dataset.prompt){setValue(b.dataset.prompt);input.focus();controls();return}
+    if(b.dataset.team!==undefined){await sharing.open();return}
+    if(b.dataset.undoTurn){
+      const chat=session,id=b.dataset.undoTurn,turn=turns.find(t=>t.id===id);
+      if(!turn?.can_undo)return;
+      const count=turn.summary?.length||0;
+      modal('Undo assistant changes?', '<form class="undo-review"><p>Reverse '+count+' applied '+(count===1?'change':'changes')+
+        ' from this request:</p><blockquote>'+esc(turn.message.slice(0,240))+'</blockquote>'+
+        '<p class="hint">Later review edits or sign-off will stop the undo. Files you already exported will not change.</p>'+
+        '<p role="alert" hidden></p><div class="actions"><button type="button">Keep changes</button>'+
+        '<button type="submit" class="primary">Undo changes</button></div></form>');
+      const form=document.querySelector('#mb .undo-review'),dialog=form.closest('dialog');
+      form.querySelector('button').onclick=()=>dialog.close();
+      form.onsubmit=async event=>{
+        event.preventDefault();
+        const apply=form.querySelector('[type=submit]'),error=form.querySelector('[role=alert]');
+        if(apply.disabled||session!==chat)return;
+        apply.disabled=true;error.hidden=true;
+        try{
+          const result=await api('assistant_undo',{session:chat,id}).catch(async problem=>{
+            const saved=await api('assistant_turn',{session:chat,id}).catch(()=>null);
+            if(!saved?.undone_at)throw problem;
+            return saved;
+          });
+          if(result.undone_at){
+            if(form.isConnected)dialog.close();
+            notifySession(chat);
+            await changed();
+            if(session===chat&&open)await refresh();
+          }
+        }catch(problem){
+          if(form.isConnected&&dialog.open){error.textContent=problem.message;error.hidden=false;apply.disabled=false}
+          else status(problem.message);
+        }
+      };
+      return;
+    }
+    if(b.dataset.proof){
+      const item=turns.find(t=>t.id===b.dataset.proof)?.proofs?.[Number(b.dataset.idx)];
+      if(item)await showProof({api,esc,modal,navigate},item);return;
+    }
     if(b.dataset.retry){const queued=outbox.get(session);if(queued?.id===b.dataset.retry)await submitMessage(false,queued);return}
     if(b.hasAttribute('data-read')){
       const article=b.closest('article'),question=article.querySelector('.turn-approval');
@@ -408,11 +488,15 @@ export function assistantUI({api,esc,context,changed,navigate,connect,modal}){
     b.disabled=true;const id=session;
     try{
       if(b.dataset.previewPin){
-        const f=await api('assistant_preview',{session:id,id:b.dataset.previewPin,index:Number(b.dataset.index)});
+        const f=await api('assistant_preview',{session:id,id:b.dataset.previewPin,index:Number(b.dataset.index),selected:included(b.dataset.previewPin)});
         if(!open||session!==id)return;
-        const original=b.hasAttribute('data-original-location'),markup=b.hasAttribute('data-markup-preview');
-        modal((markup?(original?'Where the markup was':'Markup preview'):original?'Original pin location':'Pin preview')+' · '+f.source+' · p. '+f.page,'<div class="pin-proof"><img alt="Marked document page"><span aria-label="'+(original?'Original pin location':'Proposed location')+'"></span></div><p>'+esc(f.text)+'</p>');
-        const proof=document.querySelector('.pin-proof');proof.querySelector('img').src=f.image;proof.querySelector('span').style.cssText='left:'+f.x*100+'%;top:'+f.y*100+'%';return
+        const drawing=b.hasAttribute('data-markup-preview'),original=b.hasAttribute('data-original-location');
+        const image=(label,url,show,x,y)=>'<figure><figcaption>'+label+'</figcaption><div class="pin-proof">'+
+          (url?'<img alt="'+label+' page" src="'+esc(url)+'">':'<div class="studio-empty">Page not present</div>')+
+          (url&&show&&x!=null&&y!=null?'<span aria-label="Pin location" style="left:'+x*100+'%;top:'+y*100+'%"></span>':'')+'</div></figure>';
+        modal('Evidence · '+(f.name||docName(f.source,f.review))+' · p. '+f.page,'<div class="proposal-images">'+
+          (f.before?image('Before',f.before,!drawing&&original,f.before_x,f.before_y):'')+
+          image(f.before?(f.selected>1?'Proposed · '+f.selected+' selected':'Proposed'):'Current page',f.after,!drawing&&!original,f.x,f.y)+'</div><p>'+esc(f.text)+'</p>');return
       }
       await settle(id,b.dataset.confirm||b.dataset.cancel,b.dataset.confirm?'apply':'cancel','button')
     }finally{b.disabled=false}

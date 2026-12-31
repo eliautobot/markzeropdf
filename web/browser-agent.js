@@ -4,7 +4,7 @@ export function browserAgent(){
   const name=new URLSearchParams(location.search).get('agent')?.trim().slice(0,120);
   if(!name)return null;
   const headers={'Content-Type':'application/json','X-Client':'Browser agent','X-Actor':encodeURIComponent(name),'X-Agent-Session':crypto.randomUUID()};
-  const writes=new Set(['project_create','project_update','project_delete','review_create','review_update','review_delete','pdf_open','source_add','comment_create','comment_update','comment_renumber','comment_delete','chat_post','chat_delete','work_ask','work_claim','work_release','pdf_import','comments_import','carry_forward']);
+  const writes=new Set(['review_assign','review_submit','review_decide','toolset_save','toolset_remove','toolset_apply','markup_create','markup_update','markup_delete','markup_batch','markup_order','pages_order','pages_delete','pages_insert','pages_undo','pages_redo','pdf_rotate','pdf_bookmark','pdf_ocr','pdf_compress','pdf_form_fill','pdf_redact','pdf_save','pdf_saved','stamp_add','stamp_delete','image_add','scale_set','source_remove','project_create','project_update','project_delete','review_create','review_update','review_delete','pdf_open','source_add','comment_create','comment_update','comment_renumber','comment_delete','chat_post','chat_delete','work_ask','work_claim','work_release','pdf_import','comments_import','carry_forward']);
   let pending=null,timer=0,chain=Promise.resolve(),last=null,card=null,hideTimer=0;
   function send(value){
     if(!value)return;

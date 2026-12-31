@@ -48,7 +48,7 @@ export function printDialog(host) {
       '<label class="ai" title="For each page, the smallest paper it fits on at its own size"><input type="checkbox" name="auto"> Auto</label></div>' +
       '<label class="field">Orientation' + choice('orientation', [['auto', 'Auto, as each page is'], ['portrait', 'Portrait'], ['landscape', 'Landscape']]) + '</label></fieldset>' +
       '<fieldset><legend>Options</legend>' +
-      '<label class="field">Print' + choice('content', [['document_markups', 'Document and markups'], ['document', 'Document only'], ['markups', 'Markups only']]) + '</label>' +
+      '<label class="field">Print' + choice('content', [['document_markups', 'Current review'], ['document', 'Page content only'], ['markups', 'Markups only'], ['source', 'Source · includes deleted annotations']]) + '</label>' +
       '<div class="print-row"><label class="field print-small">Copies<input name="copies" type="number" min="1" max="999" step="1" value="1"></label>' +
       '<label class="ai"><input type="checkbox" name="collate" checked> Collate</label><label class="ai" title="The last page first"><input type="checkbox" name="reverse"> Reverse</label></div>' +
       '<label class="field">Rotation' + choice('rotation', [['0', 'None'], ['90', '90° clockwise'], ['180', '180°'], ['270', '90° counterclockwise']]) + '</label>' +

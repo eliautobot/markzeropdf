@@ -58,11 +58,11 @@ OPS = {
                  "editor. Without path it saves over the file the PDF was opened from, when MarkZeroPDF was given that file's place; this "
                  "is refused when another program changed the file since it was opened or saved here, unless replace=true. With path, a "
                  "full path ending in .pdf, it saves the PDF there, like Save As, and later saves go there; a file already there is "
-                 "replaced only with replace=true. Opening the saved file later opens this same record. Returns where it was saved.",
+                 "replaced only with replace=true. Opening the same verified path resumes this record. A different copy requires explicit resume. Returns the saved location.",
                  ["review", "id"], ["path", "replace"]),
     "pdf_saved": ("Record that a copy of a PDF source, with its markups, was saved to a file by the caller, for example from GET "
-                  "/markup-pdf/{review}/{id}. Pass the SHA-256 of the saved bytes and the file name. Opening that file later then opens "
-                  "this record instead of making a new one. Pass save_as=true when it was a Save As, so that the PDF now lives in that "
+                  "/markup-pdf/{review}/{id}. Pass the SHA-256 of the saved bytes, file name and expected revision. Use pdf_matches "
+                  "and explicit resume on another device or path. Pass save_as=true when it was a Save As, so that the PDF now lives in that "
                   "file: a PDF opened on its own is then called by the new file name, and pdf_save without path no longer saves over the "
                   "file it came from, which the caller has left.", ["review", "id", "sha256"], ["name", "save_as"]),
 }
@@ -157,7 +157,7 @@ def _keep(raw):
     return dict(sha256=digest, pages=store.pdf_info(raw)[0], size=len(raw))
 
 
-def _rebuild(raw, change):
+def _rebuild(raw, change, *, compress=False):
     """Open a PDF, let change rework its pages, and return the new file."""
     fitz = _fitz()
     try:
@@ -166,7 +166,7 @@ def _rebuild(raw, change):
                 raise Problem("This PDF is protected with a password, so its pages cannot be changed.")
             change(pdf, fitz)
             # Objects of pages that were taken out are left behind unreferenced. Drop those, and only those.
-            return pdf.tobytes(garbage=1, deflate=True)
+            return pdf.tobytes(garbage=3,deflate=True,deflate_images=True,deflate_fonts=True,use_objstms=1,no_new_id=True) if compress else pdf.tobytes(garbage=1, deflate=True,no_new_id=True)
     except Problem:
         raise
     except Exception as exc:
@@ -196,6 +196,19 @@ def _apply(db, review, source, target, mapping, restore, actor, client, what):
     restore holds records taken off by an earlier change, numbered as the pages of target, to put back.
     """
     doc = source["id"]
+    # Page operations can renumber PDF objects. Carry the per-sheet bindings
+    # with exactly the same mapping as the editable rows, including on undo.
+    for old, new in mapping.items():
+        if "native" in source["pages"][old - 1]:
+            target["pages"][new - 1]["native"] = source["pages"][old - 1]["native"]
+        delta=(target["pages"][new-1].get("rotation",0)-source["pages"][old-1].get("rotation",0))%360
+        if delta:
+            import page_geometry
+            changed=page_geometry.turn_records(db,review,doc,old,delta)
+            sheet=target["pages"][new-1]
+            if sheet.get("native"):
+                sheet["native"]=[[index,kind,mid,changed[mid][1] if mid in changed and changed[mid][0]==sig else sig]
+                                 for index,kind,mid,sig in sheet["native"]]
     gone = [n for n in range(1, len(source["pages"]) + 1) if n not in mapping]
     taken = dict(markups=[], scales=[], pins=[])
     for n in gone:
@@ -243,12 +256,39 @@ def _apply(db, review, source, target, mapping, restore, actor, client, what):
             continue                                   # it was given another place in the meantime
         db.execute("UPDATE comments SET body=? WHERE review=? AND id=?", (store.pack(dict(c, page=pin["page"], x=pin["x"], y=pin["y"])), review, cid))
         put["pins"] += 1
+    source.setdefault("original",dict(sha256=source["sha256"],size=source["size"]))
     body = dict(source, sha256=target["sha256"], pages=target["pages"], size=target["size"], known=_remember(source, source["sha256"], target["sha256"]))
     db.execute("UPDATE sources SET body=? WHERE review=? AND id=?", (store.pack(body), review, doc))
     counts = {k: len(v) for k, v in taken.items()}
     store.event(db, actor, client, review, doc, "source.pages", dict(what, doc=doc, pages=len(target["pages"]), moved=len(moved),
                                                                       removed=counts, restored=put, sha256=target["sha256"]))
     return taken, put, body
+
+
+def retain_legacy_original(db, review, source):
+    """Pin the oldest recoverable PDF before pre-Studio Undo history can expire.
+
+    Known save names and hashes may include unrelated output copies. Follow
+    only the applied edits of this source, anchored at its current revision.
+    The pre-upgrade snapshot has already verified the underlying files.
+    """
+    if not source["pages"] or "original" in source:
+        return
+    current = (source["sha256"], source["size"])
+    rows = db.execute("""SELECT json_extract(body,'$.before.sha256'), json_extract(body,'$.before.size'),
+                                json_extract(body,'$.after.sha256'), json_extract(body,'$.after.size')
+                         FROM page_edits WHERE review=? AND doc=? AND state='done' ORDER BY seq DESC""",
+                      (review, source["id"]))
+    first = None
+    for digest, size, after, length in rows:
+        if ((after, length) != current or not isinstance(digest, str) or not SHA256.fullmatch(digest)
+                or type(size) is not int or size < 0):
+            raise Problem("The saved page history does not match its PDF. Restore a verified backup before upgrading.", 409)
+        current = first = (digest, size)
+    if first is not None:
+        source["original"] = dict(sha256=first[0], size=first[1])
+        db.execute("UPDATE sources SET body=? WHERE review=? AND id=?",
+                   (store.pack(source), review, source["id"]))
 
 
 def _history(db, review, doc):
@@ -282,6 +322,7 @@ def forget(db, review, doc=None):
 
 
 def _record(db, review, doc, entry):
+    entry["annotation_version"] = store.DATA_VERSION
     # A new change ends the ones that were undone: they can no longer be made again.
     _release(db, db.execute("SELECT seq,body FROM page_edits WHERE review=? AND doc=? AND state='undone'", (review, doc)).fetchall())
     seq = db.execute("INSERT INTO page_edits(review,doc,state,body) VALUES(?,?,'done',?)", (review, doc, store.pack(entry))).lastrowid
@@ -325,6 +366,7 @@ def change(db, op, p, actor, client):
         return listing(db, review, source)
     if op in ("pages_undo", "pages_redo"):
         return _step(db, op, p, source, actor, client)
+    if source.get("signed"):raise Problem("This PDF contains a digital signature. Use an unsigned source for page editing.",409)
     count = len(source["pages"])
     raw = _bytes(source["sha256"])
     copies = None
@@ -380,14 +422,15 @@ def change(db, op, p, actor, client):
             other, origin, available = _bytes(donor["sha256"]), donor.get("label") or donor["name"], len(donor["pages"])
         pick = _numbers(p["pages"], available, "pages") if p.get("pages") is not None else list(range(1, available + 1))
         if "content" not in p:
-            copies = _records(db, home, donor["id"], pick)
+            copies = _records(db, home, donor, pick)
         def insert(pdf, fitz):
             with fitz.open(stream=other, filetype="pdf") as donor_pdf:
                 if donor_pdf.needs_pass:
                     raise Problem(origin + " is protected with a password, so its pages cannot be copied.")
                 if pick != list(range(1, available + 1)):
                     donor_pdf.select([n - 1 for n in pick])
-                pdf.insert_pdf(donor_pdf, start_at=at - 1)
+                import pdf_merge
+                pdf_merge.insert(pdf, donor_pdf, at - 1, fitz)
         new = _rebuild(raw, insert)
         mapping = {old: old if old < at else old + len(pick) for old in range(1, count + 1)}
         where = "at the end" if at == count + 1 else f"before page {at}"
@@ -397,7 +440,12 @@ def change(db, op, p, actor, client):
     before = dict(sha256=source["sha256"], pages=source["pages"], size=source["size"])
     after = _keep(new)
     taken, _, body = _apply(db, review, source, after, mapping, None, actor, client, what)
-    added = _copy(db, review, doc, at, copies, actor, client) if copies else 0
+    added = 0
+    if copies:
+        added = _copy(db, review, body, at, copies, actor, client)
+    elif op == "pages_insert":
+        import native_pdf
+        added = native_pdf.intake(db, review, body, actor, client, range(at, at + len(pick)))
     entry = dict(action=what["action"], text=what["text"], before=before, after=after, map=sorted(mapping.items()), taken=taken)
     seq = _record(db, review, doc, entry)
     return _result(db, review, body, changed=True, edit=seq, text=what["text"], removed={k: len(v) for k, v in taken.items()}, copied=added,
@@ -424,33 +472,44 @@ def _moves(order):
     return "Put the pages in a new order"
 
 
-def _records(db, review, doc, pick):
+def _records(db, review, donor, pick):
     """The markups and scales of some pages, to copy with them."""
     out = []
+    doc = donor["id"]
     for n in pick:
-        marks = [json.loads(r["body"]) for r in db.execute("SELECT body FROM markups WHERE review=? AND doc=? AND page=? ORDER BY json_extract(body,'$.z'),rowid",
+        marks = [(r["id"], json.loads(r["body"])) for r in db.execute("SELECT id,body FROM markups WHERE review=? AND doc=? AND page=? ORDER BY json_extract(body,'$.z'),rowid",
                                                            (review, doc, n))]
         scale = db.execute("SELECT body FROM scales WHERE review=? AND doc=? AND page=?", (review, doc, n)).fetchone()
-        out.append(dict(markups=marks, scale=json.loads(scale[0]) if scale else None))
+        out.append(dict(markups=marks, native=donor["pages"][n - 1].get("native"), scale=json.loads(scale[0]) if scale else None))
     return out
 
 
-def _copy(db, review, doc, at, copies, actor, client):
+def _copy(db, review, source, at, copies, actor, client):
     """Put copies of markups and scales on the pages that were just inserted. A copy is a new markup, linked to no comment."""
     import markups
     made = 0
+    doc = source["id"]
     for offset, page in enumerate(copies):
         number = at + offset
-        for body in page["markups"]:
+        ids = {}
+        for old_id, body in page["markups"]:
             while True:
                 id = "MK-" + store.newkey()[:8].upper()
                 if not db.execute("SELECT 1 FROM markups WHERE review=? AND id=?", (review, id)).fetchone(): break
+            ids[old_id] = id
             body = dict(body, doc=doc, page=number, comment="")
             db.execute("INSERT INTO markups VALUES(?,?,?,?,?,?)", (review, id, 1, doc, number, store.pack(body)))
             store.event(db, actor, client, review, id, "markup.create", dict(markups._summary(body), after=body, copied=True))
             made += 1
+        if page["native"]:
+            # A source annotation deleted from the donor stays deleted even
+            # when its old ID is still in use on another sheet.
+            source["pages"][number - 1]["native"] = [
+                [index, kind, ids.get(mid), baseline] for index, kind, mid, baseline in page["native"]]
         if page["scale"] is not None:
             db.execute("INSERT OR REPLACE INTO scales VALUES(?,?,?,?)", (review, doc, number, store.pack({k: v for k, v in page["scale"].items() if k != "from_page"})))
+    if any(p["native"] for p in copies):
+        db.execute("UPDATE sources SET body=? WHERE review=? AND id=?", (store.pack(source), review, doc))
     return made
 
 
@@ -474,6 +533,14 @@ def _step(db, op, p, source, actor, client):
     mapping = {new: old for old, new in entry["map"]} if undo else dict(entry["map"])
     what = dict(action="undo" if undo else "redo", text=("Undid: " if undo else "Redid: ") + entry["text"], edit=row["seq"])
     taken, put, body = _apply(db, review, source, entry[goal], mapping, entry.get("taken") if undo else entry.get("back"), actor, client, what)
+    if entry.get("annotation_version", 0) < 6:
+        # Bind the previously removed pages only after restoring their
+        # drawings. Both a live binding and a tombstone take precedence.
+        restored = sorted(set(range(1, len(body["pages"]) + 1)) - set(mapping.values()))
+        if restored:
+            import native_pdf
+            native_pdf.intake(db, review, body, actor, client, restored, upgrade=True)
+        entry["annotation_version"] = store.DATA_VERSION
     entry["back" if undo else "taken"] = taken
     db.execute("UPDATE page_edits SET state=?,body=? WHERE seq=?", ("undone" if undo else "done", store.pack(entry), row["seq"]))
     return _result(db, review, body, changed=True, edit=row["seq"], text=what["text"], removed={k: len(v) for k, v in taken.items()}, restored=put,
@@ -495,9 +562,11 @@ def extract(p):
     chosen = _numbers(p.get("pages"), len(source["pages"]), "pages")
     marked = store.said(p, "markups") if "markups" in p else True
     import markups
-    _, raw, counts = markups.export_pdf(review, doc, pages=chosen, markups=marked)
+    mode=p.get("mode","current" if marked else "clean")
+    if "markups" in p and "mode" in p and (mode=="current")!=marked:raise Problem("Choose mode or markups, not conflicting values.")
+    _, raw, counts = markups.export_pdf(review, doc, pages=chosen, mode=mode, pins=store.said(p,"pins"))
     name = f"{stem(source['name'])} - {_named(chosen) if len(chosen) <= 12 else _plural(len(chosen), 'page')}.pdf"
-    return dict(name=name, content=base64.b64encode(raw).decode(), pages=chosen, size=len(raw), markups=counts["markups"])
+    return dict(name=name, content=base64.b64encode(raw).decode(), pages=chosen, size=len(raw), markups=counts["markups"], pins=counts["pins"], mode=mode)
 
 
 def parse_pages(text, count):
@@ -582,13 +651,27 @@ def save(p, actor, client):
         if target.exists() and not replace and _digest_of(target) not in known(source):
             raise Problem(f"{target.name} was changed by another program after MarkZeroPDF opened or saved it. Saving now would replace those "
                           "changes. Pass replace=true to replace it anyway, or save it under another name with path.", 409)
+    if target.exists():
+        # Inspect the actual destination, including Save As and explicit
+        # replace. Do not assume the current document owns that path.
+        import native_pdf
+        engine=_fitz()
+        try:
+            with store.PDF_LOCK,engine.open(target,filetype="pdf") as existing:
+                if existing.needs_pass or native_pdf.signed(existing):
+                    raise Problem("The destination is protected or digitally signed. Save a separate review copy under another name.",409)
+        except (RuntimeError,ValueError,engine.FileDataError):
+            if not replace:raise Problem("The destination could not be checked. Save under a new name instead.",409) from None
     import markups
-    _, raw, counts = markups.export_pdf(review, doc)
+    with store.connection() as db, store.share_transaction(db):
+        revision=store.document_revision(db,review,doc)
+        _, raw, counts = markups.export_pdf(review, doc)
     _write(target, raw)
     digest = hashlib.sha256(raw).hexdigest()
     with store.connection(True) as db:
         source = pdf_source(db, review, doc)          # read again: it may have changed while the file was written
-        body = dict(_renamed(db, review, source, target.name), known=_remember(source, digest), path=str(target))
+        body = dict(_renamed(db, review, source, target.name), known=_remember(source, digest), path=str(target), saved_revision=revision,
+                    save_receipt=dict(name=target.name,at=store.now(),method="file"))
         db.execute("UPDATE sources SET body=? WHERE review=? AND id=?", (store.pack(body), review, doc))
         store.event(db, actor, client, review, doc, "pdf.save", dict(doc=doc, name=target.name, folder=str(target.parent), size=len(raw), markups=counts["markups"]))
     return dict(id=doc, path=str(target), name=target.name, size=len(raw), sha256=digest, markups=counts["markups"])
@@ -607,6 +690,15 @@ def saved(db, p, actor, client):
     if moved and not name:
         raise Problem("save_as needs name, the name of the file the PDF was saved as.")
     body = dict(_renamed(db, review, source, name) if moved else source, known=_remember(source, digest))
+    if p.get("expected") is not None:
+        if not isinstance(p["expected"],str) or not SHA256.fullmatch(p["expected"]):
+            raise Problem("Use the document revision returned with the exported file.")
+        body["saved_revision"]=p["expected"]
+        body["save_receipt"]=dict(name=name or body["name"],at=store.now(),method="device")
+    elif moved:
+        # An old client can report Save As without proving the revision.
+        body.pop("saved_revision",None)
+        body.pop("save_receipt",None)
     if moved:
         body.pop("path", None)                       # the caller keeps the new file's place; this service no longer knows it
     db.execute("UPDATE sources SET body=? WHERE review=? AND id=?", (store.pack(body), review, doc))

@@ -60,8 +60,8 @@ export function assistantLayout(panel){
           <div class="model-row">
             <label title="Assistant model"><span class="sr-only">Model</span><select id="agent-model" aria-label="Model"><option>Loading…</option></select></label>
             <label title="Reasoning effort"><span class="sr-only">Effort</span><select id="agent-effort" aria-label="Effort"><option>Model default</option></select></label>
-            <label class="approval-mode" title="Manual previews changes to multiple records. Auto-apply saves future changes. You can ask for a preview in either mode."><span>Approvals</span>
-              <select id="agent-approval" aria-label="Change approvals for this chat" disabled><option value="manual">Manual</option><option value="auto">Auto-apply</option></select>
+            <label class="approval-mode" title="Ask before changes includes single edits. Auto-add allows new marks and comments only. Deletions always need approval."><span>Approvals</span>
+              <select id="agent-approval" aria-label="Change approvals for this chat" disabled><option value="readonly">Read only</option><option value="manual">Ask before changes</option><option value="auto">Auto-add only</option></select>
             </label>
           </div>
           <p id="agent-status" role="status"></p>

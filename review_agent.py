@@ -69,6 +69,8 @@ def completed_output(token,body,on_text=None):
                 delta=event.get("delta")
                 if isinstance(delta,str) and delta:on_text(delta)
             if event.get("type") == "response.completed":
+                import agent_usage
+                agent_usage.record(event["response"].get("usage"))
                 return event["response"]["output"]
             if event.get("type") in ("error","response.failed","response.incomplete"):
                 err = event.get("response",{}).get("error") or event.get("error") or event

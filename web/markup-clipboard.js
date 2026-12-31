@@ -2,7 +2,7 @@
 import {GEOMETRY, clamp, round, copy, geometryOf, eachPoint, boxOf, unionBox} from './markup-geometry.js';
 
 export const MIME = 'application/x-markzeropdf-markups';        // carries copied markups on the system clipboard
-const CONTENT = ['type', 'text', 'subtext', 'stamp', 'image', 'color', 'fill', 'width', 'opacity', 'size', 'dashed', 'fit', 'unit', 'precision', 'comment'];
+const CONTENT = ['type', 'variant', 'text', 'subtext', 'stamp', 'image', 'color', 'fill', 'width', 'opacity', 'size', 'dashed', 'fit', 'unit', 'precision', 'comment'];
 const OPTIONAL = ['text', 'subtext', 'comment', 'unit'];        // an empty one means the same as leaving it out
 const NAMES = {highlight: 'Highlight', pen: 'Pen stroke', arrow: 'Arrow', line: 'Line', rectangle: 'Rectangle', ellipse: 'Ellipse', cloud: 'Cloud',
   polyline: 'Polyline', polygon: 'Polygon', stamp: 'Stamp', image: 'Picture'};
@@ -12,6 +12,8 @@ export function fieldsOf(m) {
   // Everything needed to draw the same markup again, on this sheet or another.
   const out = {};
   for (const k of [...CONTENT, ...GEOMETRY]) if (m[k] !== undefined && m[k] !== null && !(OPTIONAL.includes(k) && !m[k])) out[k] = copy(m[k]);
+  if (m.pdf_note !== undefined) out.pdf_note = m.pdf_note;
+  if (m.calibration) out.calibration = copy(m.calibration);
   if (m.stamp) delete out.color;                                // an image stamp has no ink of its own
   return out;
 }
@@ -24,7 +26,7 @@ export const sameText = (a, b) => a.replace(/\r\n?/g, '\n').trim() === b.replace
 export function packClip(rows, w, h) {
   // Positions are kept in page points, so a copy lands at its true size on a sheet of any size. Links to comments stay behind.
   return {app: 'markzeropdf', version: 1, text: describe(rows), items: rows.map(m => {
-    const {comment, ...fields} = fieldsOf(m);
+    const {comment, pdf_note, calibration, ...fields} = fieldsOf(m);
     return {...fields, ...eachPoint(geometryOf(m), (x, y) => [x * w, y * h])};
   })};
 }

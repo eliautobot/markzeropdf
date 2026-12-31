@@ -46,6 +46,10 @@ for root, _, files in os.walk(tmp):
             bad.append((f, f"LOAD alignment {aligns}: not 16 KB"))
 
 dist_info = next(d for d in os.listdir(tmp) if d.endswith(".dist-info"))
+# The PEP 427 build tag keeps older, non-OCR builds of the same library
+# version from winning cache selection on developer and CI machines.
+with open(os.path.join(tmp, dist_info, "WHEEL"), "a") as f:
+    f.write("Build: 1ocr\n")
 record = os.path.join(tmp, dist_info, "RECORD")
 rows = []
 for root, _, files in os.walk(tmp):
@@ -60,7 +64,8 @@ rows.append(f"{dist_info}/RECORD,,")
 open(record, "w").write("\n".join(sorted(rows)) + "\n")
 
 os.makedirs(a.outdir, exist_ok=True)
-out = os.path.join(a.outdir, os.path.basename(a.wheel))
+name, version, tags = os.path.basename(a.wheel).split("-", 2)
+out = os.path.join(a.outdir, f"{name}-{version}-1ocr-{tags}")
 with zipfile.ZipFile(out, "w", zipfile.ZIP_DEFLATED, compresslevel=9) as z:
     for root, _, files in os.walk(tmp):
         for f in sorted(files):
